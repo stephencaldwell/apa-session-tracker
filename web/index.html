@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>APA Session Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: friendly league-night clipboard, quick and plain
+   IDEA: the team captain's score sheet clipped to a felt-green board
+   PICTURE: the roster itself — big tap rows for Played / Paid
+   COLOUR and TYPE: felt green, ivory cue ball, 1-ball yellow accent; Archivo
+   LAYOUT: one column, sticky week strip, tabs for Match night / Season / Setup */
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f1e8,#0e1512);--card:light-dark(#fffdf7,#18221d);--ink:light-dark(#13201a,#eef2ec);
+--mute:light-dark(#5d6b63,#9fb0a6);--line:light-dark(#e2ddcf,#2a3730);
+--felt:#0f5b3a;--felt2:#0b4a2f;--ball:#f2b705;--ballInk:#2a1f00}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--ball);outline-offset:2px}
+header{background:var(--felt);color:#fff;padding:18px max(4vw,16px) 0}
+.top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;max-width:760px;margin:0 auto}
+h1{font-size:clamp(26px,6vw,38px);line-height:1.05;margin:0;font-weight:800;text-wrap:balance}
+.sub{color:#cfe5d8;font-size:14px;margin-top:4px}
+.status{font-size:13px;background:rgba(0,0,0,.22);border-radius:99px;padding:5px 11px;white-space:nowrap;margin-top:4px}
+.tabs{display:flex;gap:4px;max-width:760px;margin:16px auto 0}
+.tabs button{flex:1;border:0;background:transparent;color:#cfe5d8;padding:12px 6px;border-radius:12px 12px 0 0;font-weight:600;min-height:46px}
+.tabs button[aria-selected=true]{background:var(--bg);color:var(--ink)}
+main{max-width:760px;margin:0 auto;padding:0 max(4vw,16px) 48px}
+.weekbar{position:sticky;top:0;z-index:5;background:var(--bg);padding:12px 0 10px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line)}
+.arrow{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:20px;font-weight:800}
+.weeks{flex:1;display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding:2px}
+.weeks::-webkit-scrollbar{display:none}
+.wk{flex:none;scroll-snap-align:center;min-width:52px;height:44px;border-radius:22px;border:1px solid var(--line);background:var(--card);font-weight:700;position:relative}
+.wk[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.wk.has::after{content:"";position:absolute;bottom:5px;left:50%;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--ball)}
+.wkhead{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin:18px 0 10px;flex-wrap:wrap}
+h2{font-size:24px;line-height:1.1;margin:0;font-weight:800}
+.tally{color:var(--mute);font-size:15px}
+.tally b{color:var(--ink)}
+.rows{display:grid;gap:10px}
+.row{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 12px 12px 16px;display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center}
+.nm{font-weight:700;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nm small{display:block;font-weight:400;color:var(--mute);font-size:13px}
+.tg{min-width:92px;height:52px;border-radius:14px;border:2px solid var(--line);background:transparent;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px;transition:transform .08s}
+.tg:active{transform:scale(.96)}
+.tg svg{width:20px;height:20px;flex:none}
+.tg.pl[aria-pressed=true]{background:var(--felt);border-color:var(--felt);color:#fff}
+.tg.pd[aria-pressed=true]{background:var(--ball);border-color:var(--ball);color:var(--ballInk)}
+.bulk{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:600}
+.btn.pri{background:var(--felt);border-color:var(--felt);color:#fff}
+.btn.warn{color:#b3261e}
+.empty{padding:28px;text-align:center;color:var(--mute);background:var(--card);border:1px dashed var(--line);border-radius:16px}
+.note{font-size:13px;color:var(--mute);margin-top:14px}
+.scroll{overflow-x:auto;margin-top:16px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+th{font-size:13px;color:var(--mute);font-weight:600}
+td.n,th.n{text-align:left;position:sticky;left:0;background:var(--card);font-weight:700;max-width:130px;overflow:hidden;text-overflow:ellipsis;z-index:1}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+td.owe{color:#b3261e;font-weight:700}
+.cell{display:inline-flex;gap:3px;align-items:center;justify-content:center;width:40px;height:30px;border-radius:8px;border:0;background:transparent;padding:0}
+.dot{width:12px;height:12px;border-radius:50%;border:2px solid var(--line)}
+.dot.on{background:var(--felt);border-color:var(--felt)}
+.cash{font-size:12px;font-weight:800;width:16px;height:16px;border-radius:50%;line-height:16px;color:transparent}
+.cash.on{background:var(--ball);color:var(--ballInk)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin-top:12px;align-items:center}
+.legend span{display:inline-flex;gap:6px;align-items:center}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:18px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.stat b{display:block;font-size:26px;line-height:1.1;font-variant-numeric:tabular-nums}
+.stat span{font-size:13px;color:var(--mute)}
+form{display:grid;gap:14px;margin-top:18px}
+label{display:grid;gap:6px;font-weight:600;font-size:15px}
+input,select{height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 12px;font-size:16px;font-weight:400}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.pl-edit{display:grid;gap:8px}
+.pl-row{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px}
+.x{height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-size:20px;color:#b3261e}
+fieldset{border:1px solid var(--line);border-radius:14px;padding:14px;margin:0;display:grid;gap:10px}
+legend{font-weight:800;padding:0 6px}
+.dlg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:20px;z-index:20}
+.dlg.open{display:flex}
+.dlg div{background:var(--card);border-radius:18px;padding:20px;max-width:360px;width:100%}
+.dlg p{margin:0 0 16px}
+.dlg .bulk{justify-content:flex-end;margin:0}
+@media(max-width:420px){.row{grid-template-columns:minmax(0,1fr) auto auto;padding:10px}.tg{min-width:74px;height:50px;font-size:14px}.tg span.lbl{display:none}.tg svg{width:24px;height:24px}}
+@media(prefers-reduced-motion:reduce){.tg{transition:none}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="top">
+    <div><h1 id="team"></h1><div class="sub" id="sess"></div></div>
+    <div class="status" id="status">Loading…</div>
+  </div>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="t-night" aria-selected="true">Match night</button>
+    <button role="tab" id="t-season" aria-selected="false">Season</button>
+    <button role="tab" id="t-setup" aria-selected="false">Setup</button>
+  </div>
+</header>
+<main id="view"></main>
+<div class="dlg" id="dlg"><div><p id="dlgmsg"></p><div class="bulk"><button class="btn" id="dlgno">Cancel</button><button class="btn pri" id="dlgyes">Yes</button></div></div></div>
+
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = v => String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ls = {get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const money = n => '$' + (Math.round(n*100)/100).toFixed(Number.isInteger(n)?0:2);
+const BALL = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" opacity=".25"/><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="11" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><text x="12" y="13.4" font-size="6" font-weight="800" text-anchor="middle" fill="currentColor">8</text></svg>';
+const CASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+
+let S = {team:'',session:'',start:'',weeks:16,dues:0,rule:'played',players:[],marks:{},sample:false};
+let tab = ls.get('apa-tab') || 'night';
+let cur = +ls.get('apa-week') || 1;
+let pending = 0;
+
+const mk = (pid,w) => S.marks[pid+'_'+w] || 0;
+const setMk = (pid,w,v) => { if(v) S.marks[pid+'_'+w]=v; else delete S.marks[pid+'_'+w]; };
+const weekHas = w => S.players.some(p=>mk(p.id,w));
+const lastWeek = () => { let l=0; for(let w=1;w<=S.weeks;w++) if(weekHas(w)) l=w; return l; };
+const weekDate = w => {
+  if(!S.start) return '';
+  const d = new Date(S.start+'T12:00:00'); if(isNaN(d)) return '';
+  d.setDate(d.getDate()+(w-1)*7);
+  return d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
+};
+function playerTotals(p){
+  const lw = lastWeek(); let played=0, paidW=0, dueW=0;
+  for(let w=1;w<=S.weeks;w++){
+    const m=mk(p.id,w);
+    if(m&1) played++;
+    if(m&2) paidW++;
+    if(S.rule==='played' ? (m&1) : (w<=lw)) dueW++;
+  }
+  const paid = paidW*S.dues, owed = Math.max(0,(dueW-paidW))*S.dues;
+  return {played,paid,owed};
+}
+
+function status(t){ $('status').textContent = t; }
+
+// Every request returns the full state, so the server is always the source of truth.
+async function request(method, path, body){
+  const r = await fetch('/api/'+path, {method, headers: body?{'Content-Type':'application/json'}:{}, body: body?JSON.stringify(body):undefined});
+  if(!r.ok) throw new Error((await r.text()).trim() || r.statusText);
+  return r.json();
+}
+function apply(next){ S = next; cur = Math.max(1, Math.min(cur, S.weeks)); render(); }
+async function load(){
+  try { apply(await request('GET','state')); status('Saved'); }
+  catch(e){ status('Offline'); }
+}
+// change applies fn locally for instant feedback, then sends the request and adopts the server's answer.
+async function change(fn, method, path, body){
+  fn(); S.sample = false; render();
+  pending++; status('Saving…');
+  try { const next = await request(method, path, body); if(--pending===0){ apply(next); status('Saved'); } }
+  catch(e){ pending--; status('Not saved: '+e.message); load(); }
+}
+
+function confirmBox(msg, yes){
+  $('dlgmsg').textContent = msg; $('dlg').classList.add('open');
+  $('dlgyes').onclick = ()=>{ $('dlg').classList.remove('open'); yes(); };
+  $('dlgno').onclick = ()=> $('dlg').classList.remove('open');
+}
+
+function renderNight(){
+  const chips = Array.from({length:S.weeks},(_,i)=>i+1).map(w=>
+    `<button class="wk${weekHas(w)?' has':''}" data-w="${w}" aria-pressed="${w===cur}" aria-label="Week ${w}">${w}</button>`).join('');
+  const played = S.players.filter(p=>mk(p.id,cur)&1).length;
+  const paidN = S.players.filter(p=>mk(p.id,cur)&2).length;
+  const rows = S.players.length ? S.players.map(p=>{
+    const m = mk(p.id,cur), t = playerTotals(p);
+    return `<div class="row">
+      <div class="nm">${esc(p.name)}<small>${t.played} played${t.owed?` · owes ${money(t.owed)}`:''}</small></div>
+      <button class="tg pl" data-p="${esc(p.id)}" data-b="1" aria-pressed="${!!(m&1)}" aria-label="${esc(p.name)} played">${BALL}<span class="lbl">Played</span></button>
+      <button class="tg pd" data-p="${esc(p.id)}" data-b="2" aria-pressed="${!!(m&2)}" aria-label="${esc(p.name)} paid">${CASH}<span class="lbl">Paid</span></button>
+    </div>`}).join('') : `<div class="empty">No players yet. Add your roster in Setup.</div>`;
+  const d = weekDate(cur);
+  return `<div class="weekbar"><button class="arrow" id="prev" aria-label="Previous week">‹</button><div class="weeks" id="weeks">${chips}</div><button class="arrow" id="next" aria-label="Next week">›</button></div>
+  <div class="wkhead"><h2>Week ${cur}${d?` · ${esc(d)}`:''}</h2><div class="tally"><b>${played}</b> played · <b>${money(paidN*S.dues)}</b> collected</div></div>
+  <div class="rows">${rows}</div>
+  ${S.players.length?`<div class="bulk"><button class="btn pri" id="payall">Mark everyone who played as paid</button><button class="btn" id="clearwk">Clear week ${cur}</button></div>`:''}
+  ${S.sample?'<p class="note">Sample roster and marks shown — rename players in Setup, or clear everything there.</p>':''}`;
+}
+
+function renderSeason(){
+  const lw = lastWeek(); let tp=0,to=0,tg=0;
+  const head = '<th class="n">Player</th>' + Array.from({length:S.weeks},(_,i)=>`<th>${i+1}</th>`).join('') + '<th>Played</th><th>Paid</th><th>Owes</th>';
+  const body = S.players.map(p=>{
+    const t = playerTotals(p); tp+=t.paid; to+=t.owed; tg+=t.played;
+    let cells=''; for(let w=1;w<=S.weeks;w++){ const m=mk(p.id,w);
+      cells += `<td><button class="cell" data-go="${w}" aria-label="Week ${w}: ${m&1?'played':'did not play'}, ${m&2?'paid':'not paid'}"><i class="dot${m&1?' on':''}"></i><i class="cash${m&2?' on':''}">$</i></button></td>`; }
+    return `<tr><td class="n">${esc(p.name)}</td>${cells}<td class="num">${t.played}</td><td class="num">${money(t.paid)}</td><td class="num${t.owed?' owe':''}">${t.owed?money(t.owed):'—'}</td></tr>`;
+  }).join('');
+  return `<div class="cards">
+    <div class="stat"><b>${money(tp)}</b><span>Dues collected</span></div>
+    <div class="stat"><b>${money(to)}</b><span>Still owed</span></div>
+    <div class="stat"><b>${lw||0} / ${S.weeks}</b><span>Weeks with activity</span></div>
+    <div class="stat"><b>${tg}</b><span>Player-matches played</span></div></div>
+  ${S.players.length?`<div class="scroll"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`:'<div class="empty" style="margin-top:16px">Add players in Setup to see the season grid.</div>'}
+  <div class="legend"><span><i class="dot on"></i>Played</span><span><i class="cash on" style="display:inline-block;text-align:center">$</i>Paid</span><span>Tap any week to open it</span></div>
+  <p class="note">Owed counts ${S.rule==='played'?'every week a player played but hasn’t paid':`every week through week ${lw||0} a player hasn’t paid`} at ${money(S.dues)} a week. Change the rule in Setup.</p>
+  <div class="bulk"><button class="btn" id="copycsv">Copy as spreadsheet (CSV)</button></div>`;
+}
+
+function renderSetup(){
+  const pl = S.players.map((p,i)=>`<div class="pl-row"><input value="${esc(p.name)}" data-i="${i}" class="pname" aria-label="Player ${i+1} name"><button type="button" class="x" data-del="${i}" aria-label="Remove ${esc(p.name)}">×</button></div>`).join('');
+  return `<form id="f" autocomplete="off">
+    <label>Team name<input id="fteam" value="${esc(S.team)}"></label>
+    <label>Session<input id="fsess" value="${esc(S.session)}" placeholder="e.g. Spring 2027"></label>
+    <div class="two"><label>First match night<input type="date" id="fstart" value="${esc(S.start)}"></label>
+    <label>Weeks in session<input type="number" inputmode="numeric" min="1" max="30" id="fweeks" value="${S.weeks}"></label></div>
+    <div class="two"><label>Dues per week ($)<input type="number" inputmode="decimal" min="0" step="0.5" id="fdues" value="${S.dues}"></label>
+    <label>Dues are owed<select id="frule"><option value="played"${S.rule==='played'?' selected':''}>Weeks played</option><option value="every"${S.rule==='every'?' selected':''}>Every week</option></select></label></div>
+    <fieldset><legend>Roster (${S.players.length})</legend><div class="pl-edit">${pl}</div>
+      <div class="pl-row"><input id="newp" placeholder="Add a player" enterkeyhint="done"><button type="button" class="x" id="addp" aria-label="Add player" style="color:var(--felt)">+</button></div></fieldset>
+    <div class="bulk"><button type="button" class="btn warn" id="clearall">Clear all played / paid marks</button></div>
+  </form>`;
+}
+
+function render(){
+  $('team').textContent = S.team || 'My APA team';
+  $('sess').textContent = (S.session||'Session') + ' · ' + money(S.dues) + ' dues/week';
+  for(const t of ['night','season','setup']) $('t-'+t).setAttribute('aria-selected', t===tab);
+  // Don't clobber a Setup field the user is typing in when a save response arrives.
+  const a = document.activeElement, keep = tab==='setup' && a && a.id && a.tagName==='INPUT' ? {id:a.id, v:a.value} : null;
+  $('view').innerHTML = tab==='night'?renderNight():tab==='season'?renderSeason():renderSetup();
+  bind();
+  if(keep && $(keep.id)){ $(keep.id).value = keep.v; $(keep.id).focus(); }
+}
+
+function goWeek(w){ cur=Math.max(1,Math.min(S.weeks,w)); ls.set('apa-week',cur); render();
+  const c=document.querySelector('.wk[aria-pressed=true]'); if(c) c.scrollIntoView({inline:'center',block:'nearest'}); }
+
+function bind(){
+  if(tab==='night'){
+    const c=document.querySelector('.wk[aria-pressed=true]'); if(c) c.scrollIntoView({inline:'center',block:'nearest'});
+    $('weeks').onclick = e=>{ const b=e.target.closest('.wk'); if(b) goWeek(+b.dataset.w); };
+    $('prev').onclick = ()=>goWeek(cur-1); $('next').onclick = ()=>goWeek(cur+1);
+    document.querySelectorAll('.tg').forEach(b=>b.onclick=()=>{
+      const p=b.dataset.p, w=cur, v=mk(p,w)^(+b.dataset.b);
+      change(()=>setMk(p,w,v), 'PUT', `marks/${p}/${w}`, {played:!!(v&1), paid:!!(v&2)});
+    });
+    if($('payall')) $('payall').onclick = ()=>{ const w=cur;
+      change(()=>S.players.forEach(p=>{ const m=mk(p.id,w); if(m&1) setMk(p.id,w,m|2); }), 'POST', `weeks/${w}/pay-all`); };
+    if($('clearwk')) $('clearwk').onclick = ()=>{ const w=cur;
+      confirmBox(`Clear all played and paid marks for week ${w}?`, ()=>change(()=>S.players.forEach(p=>setMk(p.id,w,0)), 'DELETE', `weeks/${w}`)); };
+  } else if(tab==='season'){
+    document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{ tab='night'; ls.set('apa-tab',tab); goWeek(+b.dataset.go); });
+    if($('copycsv')) $('copycsv').onclick = async e=>{
+      const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
+      const hdr=['Player',...Array.from({length:S.weeks},(_,i)=>'Wk '+(i+1)),'Played','Paid','Owes'];
+      const lines=[hdr.map(q).join(',')].concat(S.players.map(p=>{ const t=playerTotals(p);
+        const ws=Array.from({length:S.weeks},(_,i)=>{const m=mk(p.id,i+1);return (m&1?'P':'')+(m&2?'$':'');});
+        return [p.name,...ws,t.played,t.paid,t.owed].map(q).join(','); }));
+      try{ await navigator.clipboard.writeText(lines.join('\n')); e.target.textContent='Copied — paste into any spreadsheet'; }
+      catch(err){ e.target.textContent='Copy blocked by this browser'; }
+    };
+  } else {
+    const upd=(id,key,parse)=>{ $(id).onchange=()=>{ const v=parse($(id).value); if(v===null) return;
+      change(()=>{ S[key]=v; if(key==='weeks') cur=Math.min(cur,v); }, 'PUT', 'settings', {[key]:v}); }; };
+    upd('fteam','team',v=>v.trim()); upd('fsess','session',v=>v.trim()); upd('fstart','start',v=>v);
+    upd('fweeks','weeks',v=>{ const n=parseInt(v); return n>=1&&n<=30 ? n : null; });
+    upd('fdues','dues',v=>{ const n=parseFloat(v); return n>=0 ? n : null; }); upd('frule','rule',v=>v);
+    document.querySelectorAll('.pname').forEach(i=>i.onchange=()=>{ const p=S.players[+i.dataset.i], n=i.value.trim(); if(!n) return;
+      change(()=>p.name=n, 'PATCH', `players/${p.id}`, {name:n}); });
+    document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{ const p=S.players[+b.dataset.del];
+      confirmBox(`Remove ${p.name} and their marks?`, ()=>change(()=>{ S.players=S.players.filter(x=>x!==p);
+        for(const k of Object.keys(S.marks)) if(k.startsWith(p.id+'_')) delete S.marks[k]; }, 'DELETE', `players/${p.id}`)); });
+    const add=()=>{ const n=$('newp').value.trim(); if(!n) return; $('newp').value='';
+      change(()=>S.players.push({id:'new',name:n}), 'POST', 'players', {name:n}); setTimeout(()=>$('newp')&&$('newp').focus(),0); };
+    $('addp').onclick=add; $('newp').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); add(); } };
+    $('f').onsubmit=e=>e.preventDefault();
+    $('clearall').onclick=()=>confirmBox('Clear every played and paid mark for the whole session? Players stay.', ()=>change(()=>{ S.marks={}; }, 'DELETE', 'marks'));
+  }
+}
+
+for(const t of ['night','season','setup']) $('t-'+t).onclick=()=>{ tab=t; ls.set('apa-tab',t); render(); };
+// Pick up changes made on another phone when this tab comes back into view.
+document.addEventListener('visibilitychange', ()=>{ if(!document.hidden && !pending) load(); });
+
+render();
+load();
+}
+</script>
+</body>
+</html>

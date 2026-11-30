@@ -1,0 +1,4 @@
+/apa
+*.db
+*.db-wal
+*.db-shm

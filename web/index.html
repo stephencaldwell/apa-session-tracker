@@ -84,6 +84,12 @@ input,select{height:48px;border-radius:12px;border:1px solid var(--line);backgro
 .x{height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-size:20px;color:#b3261e}
 fieldset{border:1px solid var(--line);border-radius:14px;padding:14px;margin:0;display:grid;gap:10px}
 legend{font-weight:800;padding:0 6px}
+details.extra{margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:0 16px}
+details.extra summary{cursor:pointer;font-weight:700;min-height:48px;display:flex;align-items:center;gap:8px}
+details.extra[open]{padding-bottom:16px}
+details.extra p{margin:0 0 12px;font-size:14px;color:var(--mute)}
+.xtag{display:inline-block;background:#b3261e;color:#fff;border-radius:99px;font-size:12px;font-weight:700;padding:1px 8px;margin-left:4px}
+th.x1{color:#b3261e}
 .dlg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:20px;z-index:20}
 .dlg.open{display:flex}
 .dlg div{background:var(--card);border-radius:18px;padding:20px;max-width:360px;width:100%}
@@ -119,7 +125,8 @@ const money = n => '$' + (Math.round(n*100)/100).toFixed(Number.isInteger(n)?0:2
 const BALL = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" opacity=".25"/><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="11" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><text x="12" y="13.4" font-size="6" font-weight="800" text-anchor="middle" fill="currentColor">8</text></svg>';
 const CASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
 
-let S = {team:'',session:'',start:'',weeks:16,dues:0,rule:'played',players:[],marks:{},sample:false};
+let S = {team:'',session:'',start:'',weeks:16,dues:0,rule:'played',players:[],marks:{},extras:{},sample:false};
+let xOpenWeek = 0;   // week whose extra-charge panel the user opened
 let tab = ls.get('apa-tab') || 'night';
 let cur = +ls.get('apa-week') || 1;
 let pending = 0;
@@ -127,6 +134,10 @@ let pending = 0;
 const mk = (pid,w) => S.marks[pid+'_'+w] || 0;
 const setMk = (pid,w,v) => { if(v) S.marks[pid+'_'+w]=v; else delete S.marks[pid+'_'+w]; };
 const weekHas = w => S.players.some(p=>mk(p.id,w));
+const xtra = w => (S.extras[w] && S.extras[w].amount) || 0;   // extra charge per player who played week w
+const xnote = w => (S.extras[w] && S.extras[w].note) || '';
+// What a player is charged for week w if they pay it: dues plus any extra for playing.
+const weekCharge = (m,w) => S.dues + (m&1 ? xtra(w) : 0);
 const lastWeek = () => { let l=0; for(let w=1;w<=S.weeks;w++) if(weekHas(w)) l=w; return l; };
 const weekDate = w => {
   if(!S.start) return '';
@@ -135,15 +146,14 @@ const weekDate = w => {
   return d.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'});
 };
 function playerTotals(p){
-  const lw = lastWeek(); let played=0, paidW=0, dueW=0;
+  const lw = lastWeek(); let played=0, paid=0, due=0;
   for(let w=1;w<=S.weeks;w++){
     const m=mk(p.id,w);
-    if(m&1) played++;
-    if(m&2) paidW++;
-    if(S.rule==='played' ? (m&1) : (w<=lw)) dueW++;
+    if(m&1){ played++; due+=xtra(w); }
+    if(m&2) paid+=weekCharge(m,w);
+    if(S.rule==='played' ? (m&1) : (w<=lw)) due+=S.dues;
   }
-  const paid = paidW*S.dues, owed = Math.max(0,(dueW-paidW))*S.dues;
-  return {played,paid,owed};
+  return {played, paid, owed: Math.max(0, Math.round((due-paid)*100)/100)};
 }
 
 function status(t){ $('status').textContent = t; }
@@ -177,7 +187,8 @@ function renderNight(){
   const chips = Array.from({length:S.weeks},(_,i)=>i+1).map(w=>
     `<button class="wk${weekHas(w)?' has':''}" data-w="${w}" aria-pressed="${w===cur}" aria-label="Week ${w}">${w}</button>`).join('');
   const played = S.players.filter(p=>mk(p.id,cur)&1).length;
-  const paidN = S.players.filter(p=>mk(p.id,cur)&2).length;
+  const collected = S.players.reduce((t,p)=>{ const m=mk(p.id,cur); return t + (m&2 ? weekCharge(m,cur) : 0); }, 0);
+  const xa = xtra(cur), xn = xnote(cur);
   const rows = S.players.length ? S.players.map(p=>{
     const m = mk(p.id,cur), t = playerTotals(p);
     return `<div class="row">
@@ -187,15 +198,19 @@ function renderNight(){
     </div>`}).join('') : `<div class="empty">No players yet. Add your roster in Setup.</div>`;
   const d = weekDate(cur);
   return `<div class="weekbar"><button class="arrow" id="prev" aria-label="Previous week">‹</button><div class="weeks" id="weeks">${chips}</div><button class="arrow" id="next" aria-label="Next week">›</button></div>
-  <div class="wkhead"><h2>Week ${cur}${d?` · ${esc(d)}`:''}</h2><div class="tally"><b>${played}</b> played · <b>${money(paidN*S.dues)}</b> collected</div></div>
+  <div class="wkhead"><h2>Week ${cur}${d?` · ${esc(d)}`:''}</h2><div class="tally"><b>${played}</b> played · <b>${money(collected)}</b> collected${xa?`<span class="xtag">+${money(xa)} ${esc(xn||'extra')} each</span>`:''}</div></div>
   <div class="rows">${rows}</div>
+  ${S.players.length?`<details class="extra" id="xbox"${xOpenWeek===cur||xa||xn?' open':''}><summary>Extra charge for week ${cur}${xa?` · ${money(xa)} each`:''}</summary>
+    <p>Forfeited or ghosted? Add an amount owed by everyone marked Played this week, on top of their ${money(S.dues)} dues.</p>
+    <div class="two"><label>Amount per player ($)<input type="number" inputmode="decimal" min="0" step="0.5" id="xamt" value="${xa||''}" placeholder="0"></label>
+    <label>Reason<input id="xnote" value="${esc(xn)}" placeholder="e.g. Forfeit"></label></div></details>`:''}
   ${S.players.length?`<div class="bulk"><button class="btn pri" id="payall">Mark everyone who played as paid</button><button class="btn" id="clearwk">Clear week ${cur}</button></div>`:''}
   ${S.sample?'<p class="note">Sample roster and marks shown — rename players in Setup, or clear everything there.</p>':''}`;
 }
 
 function renderSeason(){
   const lw = lastWeek(); let tp=0,to=0,tg=0;
-  const head = '<th class="n">Player</th>' + Array.from({length:S.weeks},(_,i)=>`<th>${i+1}</th>`).join('') + '<th>Played</th><th>Paid</th><th>Owes</th>';
+  const head = '<th class="n">Player</th>' + Array.from({length:S.weeks},(_,i)=>xtra(i+1)?`<th class="x1" title="+${money(xtra(i+1))} ${esc(xnote(i+1)||'extra')} per player who played">${i+1}+</th>`:`<th>${i+1}</th>`).join('') + '<th>Played</th><th>Paid</th><th>Owes</th>';
   const body = S.players.map(p=>{
     const t = playerTotals(p); tp+=t.paid; to+=t.owed; tg+=t.played;
     let cells=''; for(let w=1;w<=S.weeks;w++){ const m=mk(p.id,w);
@@ -209,7 +224,7 @@ function renderSeason(){
     <div class="stat"><b>${tg}</b><span>Player-matches played</span></div></div>
   ${S.players.length?`<div class="scroll"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`:'<div class="empty" style="margin-top:16px">Add players in Setup to see the season grid.</div>'}
   <div class="legend"><span><i class="dot on"></i>Played</span><span><i class="cash on" style="display:inline-block;text-align:center">$</i>Paid</span><span>Tap any week to open it</span></div>
-  <p class="note">Owed counts ${S.rule==='played'?'every week a player played but hasn’t paid':`every week through week ${lw||0} a player hasn’t paid`} at ${money(S.dues)} a week. Change the rule in Setup.</p>
+  <p class="note">Owed counts ${S.rule==='played'?'every week a player played but hasn’t paid':`every week through week ${lw||0} a player hasn’t paid`} at ${money(S.dues)} a week, plus any extra charge (weeks marked +) for players who played that week. Change the rule in Setup.</p>
   <div class="bulk"><button class="btn" id="copycsv">Copy as spreadsheet (CSV)</button></div>`;
 }
 
@@ -233,7 +248,7 @@ function render(){
   $('sess').textContent = (S.session||'Session') + ' · ' + money(S.dues) + ' dues/week';
   for(const t of ['night','season','setup']) $('t-'+t).setAttribute('aria-selected', t===tab);
   // Don't clobber a Setup field the user is typing in when a save response arrives.
-  const a = document.activeElement, keep = tab==='setup' && a && a.id && a.tagName==='INPUT' ? {id:a.id, v:a.value} : null;
+  const a = document.activeElement, keep = a && a.id && a.tagName==='INPUT' ? {id:a.id, v:a.value} : null;
   $('view').innerHTML = tab==='night'?renderNight():tab==='season'?renderSeason():renderSetup();
   bind();
   if(keep && $(keep.id)){ $(keep.id).value = keep.v; $(keep.id).focus(); }
@@ -251,6 +266,13 @@ function bind(){
       const p=b.dataset.p, w=cur, v=mk(p,w)^(+b.dataset.b);
       change(()=>setMk(p,w,v), 'PUT', `marks/${p}/${w}`, {played:!!(v&1), paid:!!(v&2)});
     });
+    if($('xbox')){
+      $('xbox').querySelector('summary').onclick = ()=>{ xOpenWeek = $('xbox').open ? 0 : cur; };
+      const sendX = ()=>{ const w=cur, amt=parseFloat($('xamt').value)||0, note=$('xnote').value.trim();
+        if(amt<0) return;
+        change(()=>{ if(amt||note) S.extras[w]={amount:amt,note}; else delete S.extras[w]; }, 'PUT', `weeks/${w}/extra`, {amount:amt, note}); };
+      $('xamt').onchange = sendX; $('xnote').onchange = sendX;
+    }
     if($('payall')) $('payall').onclick = ()=>{ const w=cur;
       change(()=>S.players.forEach(p=>{ const m=mk(p.id,w); if(m&1) setMk(p.id,w,m|2); }), 'POST', `weeks/${w}/pay-all`); };
     if($('clearwk')) $('clearwk').onclick = ()=>{ const w=cur;
@@ -259,7 +281,7 @@ function bind(){
     document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{ tab='night'; ls.set('apa-tab',tab); goWeek(+b.dataset.go); });
     if($('copycsv')) $('copycsv').onclick = async e=>{
       const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
-      const hdr=['Player',...Array.from({length:S.weeks},(_,i)=>'Wk '+(i+1)),'Played','Paid','Owes'];
+      const hdr=['Player',...Array.from({length:S.weeks},(_,i)=>'Wk '+(i+1)+(xtra(i+1)?` (+${xtra(i+1)} ${xnote(i+1)||'extra'})`:'')),'Played','Paid','Owes'];
       const lines=[hdr.map(q).join(',')].concat(S.players.map(p=>{ const t=playerTotals(p);
         const ws=Array.from({length:S.weeks},(_,i)=>{const m=mk(p.id,i+1);return (m&1?'P':'')+(m&2?'$':'');});
         return [p.name,...ws,t.played,t.paid,t.owed].map(q).join(','); }));

@@ -45,6 +45,12 @@ CREATE TABLE IF NOT EXISTS marks (
 	paid      INTEGER NOT NULL DEFAULT 0,
 	PRIMARY KEY (player_id, week)
 );
+-- Extra charge added to every player who played that week (forfeit / ghost fee).
+CREATE TABLE IF NOT EXISTS week_extras (
+	week   INTEGER PRIMARY KEY,
+	amount REAL    NOT NULL DEFAULT 0,
+	note   TEXT    NOT NULL DEFAULT ''
+);
 `
 
 type Player struct {
@@ -63,7 +69,15 @@ type State struct {
 	Rule    string         `json:"rule"`
 	Players []Player       `json:"players"`
 	Marks   map[string]int `json:"marks"`
+	Extras  map[int]Extra  `json:"extras"`
 	Sample  bool           `json:"sample"`
+}
+
+// Extra is an additional per-player charge for one week, owed by everyone
+// who played that week (e.g. a forfeit or ghost fee).
+type Extra struct {
+	Amount float64 `json:"amount"`
+	Note   string  `json:"note"`
 }
 
 type app struct{ db *sql.DB }
@@ -168,7 +182,7 @@ func seed(db *sql.DB) error {
 }
 
 func (a *app) load() (*State, error) {
-	s := &State{Players: []Player{}, Marks: map[string]int{}}
+	s := &State{Players: []Player{}, Marks: map[string]int{}, Extras: map[int]Extra{}}
 	var sample int
 	err := a.db.QueryRow(`SELECT team, session, start, weeks, dues, rule, sample FROM settings WHERE id = 1`).
 		Scan(&s.Team, &s.Session, &s.Start, &s.Weeks, &s.Dues, &s.Rule, &sample)
@@ -204,7 +218,24 @@ func (a *app) load() (*State, error) {
 		}
 		s.Marks[strconv.FormatInt(pid, 10)+"_"+strconv.Itoa(wk)] = pl | pd<<1
 	}
-	return s, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	ex, err := a.db.Query(`SELECT week, amount, note FROM week_extras`)
+	if err != nil {
+		return nil, err
+	}
+	defer ex.Close()
+	for ex.Next() {
+		var wk int
+		var e Extra
+		if err := ex.Scan(&wk, &e.Amount, &e.Note); err != nil {
+			return nil, err
+		}
+		s.Extras[wk] = e
+	}
+	return s, ex.Err()
 }
 
 // httpError carries a status code back to the client.
@@ -240,6 +271,8 @@ func (a *app) api(w http.ResponseWriter, r *http.Request) {
 		err = a.mutate(func(tx *sql.Tx) error { _, e := tx.Exec(`DELETE FROM marks`); return e })
 	case r.Method == http.MethodPost && match(parts, "weeks", "*", "pay-all"):
 		err = a.mutate(func(tx *sql.Tx) error { return payAll(tx, parts[1]) })
+	case r.Method == http.MethodPut && match(parts, "weeks", "*", "extra"):
+		err = a.mutate(func(tx *sql.Tx) error { return setExtra(tx, r, parts[1]) })
 	case r.Method == http.MethodDelete && match(parts, "weeks", "*"):
 		err = a.mutate(func(tx *sql.Tx) error { return clearWeek(tx, parts[1]) })
 	default:
@@ -498,6 +531,32 @@ func clearWeek(tx *sql.Tx, wkStr string) error {
 		return err
 	}
 	_, err = tx.Exec(`DELETE FROM marks WHERE week = ?`, wk)
+	return err
+}
+
+func setExtra(tx *sql.Tx, r *http.Request, wkStr string) error {
+	wk, err := parseWeek(tx, wkStr)
+	if err != nil {
+		return err
+	}
+	var in Extra
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	in.Note = strings.TrimSpace(in.Note)
+	if in.Amount < 0 || in.Amount > 10000 {
+		return bad("invalid amount")
+	}
+	if len(in.Note) > 100 {
+		return bad("note too long")
+	}
+	if in.Amount == 0 && in.Note == "" {
+		_, err = tx.Exec(`DELETE FROM week_extras WHERE week = ?`, wk)
+		return err
+	}
+	_, err = tx.Exec(`INSERT INTO week_extras (week, amount, note) VALUES (?, ?, ?)
+		ON CONFLICT (week) DO UPDATE SET amount = excluded.amount, note = excluded.note`,
+		wk, in.Amount, in.Note)
 	return err
 }
 

@@ -22,6 +22,7 @@ A new database is seeded with the sample "Rack Attack" roster; any edit clears t
 | PUT | `/api/marks/{playerId}/{week}` | `{played, paid}` |
 | DELETE | `/api/marks` | clears every mark |
 | POST | `/api/weeks/{week}/pay-all` | |
+| PUT | `/api/weeks/{week}/extra` | `{amount, note}`: extra owed by each player who played that week (forfeit/ghost fee); `0` and `""` removes it |
 | DELETE | `/api/weeks/{week}` | clears that week |
 
 ## Docker

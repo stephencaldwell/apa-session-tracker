@@ -1,63 +1,61 @@
 name: Release
 
-# Deploys to stephencaldwell.com when a GitHub release is published,
-# or on demand from the Actions tab.
+# Manual release: Actions → Release → Run workflow.
+# Looks at the Conventional Commit messages on main since the last vX.Y.Z tag,
+# works out the next semantic version, tags the current tip of main with it and
+# publishes a GitHub release. Deploying is a separate, manual step: see deploy.yml.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
 
-# Never run two deploys at once; let an in-progress one finish.
+# One release at a time so two runs can't claim the same version.
 concurrency:
-  group: deploy-production
+  group: release
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  deploy:
+  release:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      DEPLOY_HOST: stephencaldwell.com
-      DEPLOY_USER: ${{ secrets.DEPLOY_USER || 'stephen' }}
+    timeout-minutes: 10
     steps:
-      - name: Configure SSH
+      # Always release main, whichever branch the workflow was started from.
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0 # full history and tags, to find the last release
+
+      - name: Work out next version
+        id: version
+        run: |
+          sha=$(git rev-parse HEAD) # pin the commit, in case main moves during the run
+          echo "sha=$sha" >>"$GITHUB_OUTPUT"
+          .github/scripts/next-version.sh "$sha" "$RUNNER_TEMP/notes.md" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Create tag and release
+        if: steps.version.outputs.next != ''
         env:
-          SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.version.outputs.sha }}
+          TAG: ${{ steps.version.outputs.next }}
+          PREV: ${{ steps.version.outputs.prev }}
+          BUMP: ${{ steps.version.outputs.bump }}
         run: |
-          if [ -z "$SSH_PRIVATE_KEY" ] || [ -z "$SSH_KNOWN_HOSTS" ]; then
-            echo "::error::Set the DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS repository secrets."
-            exit 1
+          notes="$RUNNER_TEMP/notes.md"
+          if [ -n "$PREV" ]; then
+            printf '**Full changelog:** %s/%s/compare/%s...%s\n' \
+              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$PREV" "$TAG" >>"$notes"
           fi
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 644 ~/.ssh/known_hosts
+          gh release create "$TAG" --target "$SHA" --title "$TAG" --notes-file "$notes"
+          {
+            echo "Released **$TAG** ($BUMP bump from ${PREV:-nothing}) at ${SHA:0:7}."
+            echo
+            cat "$notes"
+          } >>"$GITHUB_STEP_SUMMARY"
 
-      - name: Pull and recreate the apa container
-        run: |
-          ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            "$DEPLOY_USER@$DEPLOY_HOST" 'bash -s' <<'REMOTE'
-          set -euo pipefail
-
-          cd /home/stephen/web/apa-session-tracker
-          git pull --ff-only
-          echo "Deploying $(git log -1 --oneline)"
-
-          cd /home/stephen/web
-          if docker compose version >/dev/null 2>&1; then
-            compose="docker compose"
-          else
-            compose="docker-compose"
-          fi
-          $compose up -d --build --force-recreate apa
-          $compose ps apa
-          REMOTE
-
-      - name: Remove SSH key
-        if: always()
-        run: rm -f ~/.ssh/id_deploy
+      - name: Nothing to release
+        if: steps.version.outputs.next == ''
+        env:
+          PREV: ${{ steps.version.outputs.prev }}
+        run: echo "No commits on main since ${PREV:-the start}; nothing to release." >>"$GITHUB_STEP_SUMMARY"

@@ -3,9 +3,15 @@ name: Release
 # Manual release: Actions → Release → Run workflow.
 # Looks at the Conventional Commit messages on main since the last vX.Y.Z tag,
 # works out the next semantic version, tags the current tip of main with it and
-# publishes a GitHub release. Deploying is a separate, manual step: see deploy.yml.
+# publishes a GitHub release. Tick "deploy" to also deploy the new release
+# (runs deploy.yml); otherwise deploy later with the Deploy workflow.
 on:
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy the new release to stephencaldwell.com
+        type: boolean
+        default: false
 
 # One release at a time so two runs can't claim the same version.
 concurrency:
@@ -19,6 +25,8 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.version.outputs.next }}
     steps:
       # Always release main, whichever branch the workflow was started from.
       - uses: actions/checkout@v4
@@ -58,4 +66,17 @@ jobs:
         if: steps.version.outputs.next == ''
         env:
           PREV: ${{ steps.version.outputs.prev }}
-        run: echo "No commits on main since ${PREV:-the start}; nothing to release." >>"$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "No commits on main since ${PREV:-the start}; nothing to release." >>"$GITHUB_STEP_SUMMARY"
+          if [ "${{ inputs.deploy }}" = true ]; then
+            echo "Skipped deploy: there's no new release. Run the Deploy workflow to redeploy ${PREV:-a version}." >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+  # Only when "deploy" was ticked and a new release was actually created.
+  deploy:
+    needs: release
+    if: inputs.deploy && needs.release.outputs.tag != ''
+    uses: ./.github/workflows/deploy.yml
+    with:
+      version: ${{ needs.release.outputs.tag }}
+    secrets: inherit

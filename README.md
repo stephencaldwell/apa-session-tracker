@@ -48,7 +48,7 @@ Check a branch locally before pushing:
 
 ## Releasing
 
-Releases are manual: Actions → **Release** → Run workflow (`.github/workflows/release.yml`). It takes the commits on `main` since the last `vX.Y.Z` tag, works out the next version, tags the current tip of `main` and publishes a GitHub release with notes grouped by commit type. If nothing has landed since the last release, it does nothing.
+Releases are manual: Actions → **Release** → Run workflow (`.github/workflows/release.yml`). It takes the commits on `main` since the last `vX.Y.Z` tag, works out the next version, tags the current tip of `main` and publishes a GitHub release with notes grouped by commit type. If nothing has landed since the last release, it does nothing. Tick **deploy** when running it to deploy the new release straight afterwards; the Deploy workflow then runs as a second job in the same run, and is skipped if no release was made.
 
 | Commits since last release include | Bump | Example |
 |---|---|---|
@@ -60,7 +60,7 @@ The version logic lives in `.github/scripts/next-version.sh`.
 
 ## Deploying
 
-Deploys are manual: Actions → **Deploy** → Run workflow (`.github/workflows/deploy.yml`). Leave the version blank to deploy the latest release tag, enter a tag such as `v1.2.0` to deploy (or roll back to) that release, or enter `main` to deploy the tip of `main`. It SSHes into `stephencaldwell.com`, checks out that version in `/home/stephen/web/apa-session-tracker`, then runs `docker compose up -d --build --force-recreate apa` from `/home/stephen/web`.
+Deploys run from the Release workflow's **deploy** option, or on their own: Actions → **Deploy** → Run workflow (`.github/workflows/deploy.yml`). Leave the version blank to deploy the latest release tag, enter a tag such as `v1.2.0` to deploy (or roll back to) that release, or enter `main` to deploy the tip of `main`. It SSHes into `stephencaldwell.com`, checks out that version in `/home/stephen/web/apa-session-tracker`, then runs `docker compose up -d --build --force-recreate apa` from `/home/stephen/web`.
 
 Repository secrets (Settings → Secrets and variables → Actions):
 

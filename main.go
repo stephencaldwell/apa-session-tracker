@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -71,6 +72,39 @@ type State struct {
 	Marks   map[string]int `json:"marks"`
 	Extras  map[int]Extra  `json:"extras"`
 	Sample  bool           `json:"sample"`
+	Version string         `json:"version"`
+	Commit  string         `json:"commit"`
+}
+
+// Set at build time with -ldflags "-X main.version=... -X main.commit=...".
+var version, commit string
+
+// initBuildInfo fills in anything -ldflags didn't, using the VCS stamp
+// `go build` records when run inside the git checkout.
+func initBuildInfo() {
+	if version == "" {
+		version = "dev"
+	}
+	if commit != "" {
+		return
+	}
+	commit = "unknown"
+	bi, ok := debug.ReadBuildInfo()
+	if !ok {
+		return
+	}
+	dirty := false
+	for _, s := range bi.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			commit = s.Value
+		case "vcs.modified":
+			dirty = s.Value == "true"
+		}
+	}
+	if dirty && commit != "unknown" {
+		commit += "-dirty"
+	}
 }
 
 // Extra is an additional per-player charge for one week, owed by everyone
@@ -86,6 +120,8 @@ func main() {
 	addr := flag.String("addr", envOr("APA_ADDR", ":8080"), "listen address")
 	dbPath := flag.String("db", envOr("APA_DB", "apa.db"), "SQLite database file")
 	flag.Parse()
+	initBuildInfo()
+	log.Printf("apa %s (%s)", version, commit)
 
 	db, err := openDB(*dbPath)
 	if err != nil {
@@ -182,7 +218,7 @@ func seed(db *sql.DB) error {
 }
 
 func (a *app) load() (*State, error) {
-	s := &State{Players: []Player{}, Marks: map[string]int{}, Extras: map[int]Extra{}}
+	s := &State{Players: []Player{}, Marks: map[string]int{}, Extras: map[int]Extra{}, Version: version, Commit: commit}
 	var sample int
 	err := a.db.QueryRow(`SELECT team, session, start, weeks, dues, rule, sample FROM settings WHERE id = 1`).
 		Scan(&s.Team, &s.Session, &s.Start, &s.Weeks, &s.Dues, &s.Rule, &sample)

@@ -90,6 +90,8 @@ details.extra[open]{padding-bottom:16px}
 details.extra p{margin:0 0 12px;font-size:14px;color:var(--mute)}
 .xtag{display:inline-block;background:#b3261e;color:#fff;border-radius:99px;font-size:12px;font-weight:700;padding:1px 8px;margin-left:4px}
 th.x1{color:#b3261e}
+footer{max-width:760px;margin:0 auto;padding:0 max(4vw,16px) 28px;font-size:13px;color:var(--mute);text-align:center}
+footer a{color:inherit}
 .dlg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:20px;z-index:20}
 .dlg.open{display:flex}
 .dlg div{background:var(--card);border-radius:18px;padding:20px;max-width:360px;width:100%}
@@ -113,6 +115,7 @@ th.x1{color:#b3261e}
   </div>
 </header>
 <main id="view"></main>
+<footer id="foot"></footer>
 <div class="dlg" id="dlg"><div><p id="dlgmsg"></p><div class="bulk"><button class="btn" id="dlgno">Cancel</button><button class="btn pri" id="dlgyes">Yes</button></div></div></div>
 
 
@@ -243,7 +246,16 @@ function renderSetup(){
   </form>`;
 }
 
+const REPO = 'https://github.com/stephencaldwell/apa-session-tracker';
+function renderFooter(){
+  if(!S.version) return;
+  const hash = (S.commit||'').replace(/-dirty$/,''), real = /^[0-9a-f]{7,40}$/.test(hash);
+  const short = real ? hash.slice(0,7) + (S.commit.endsWith('-dirty')?'-dirty':'') : esc(S.commit||'unknown');
+  $('foot').innerHTML = `${esc(S.version)} · ${real?`<a href="${REPO}/commit/${hash}" target="_blank" rel="noopener">${short}</a>`:short}`;
+}
+
 function render(){
+  renderFooter();
   $('team').textContent = S.team || 'My APA team';
   $('sess').textContent = (S.session||'Session') + ' · ' + money(S.dues) + ' dues/week';
   for(const t of ['night','season','setup']) $('t-'+t).setAttribute('aria-selected', t===tab);

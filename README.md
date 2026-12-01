@@ -9,6 +9,8 @@ go build -o apa . && ./apa            # http://localhost:8080, data in ./apa.db
 Flags / env: `-addr` (`APA_ADDR`, default `:8080`), `-db` (`APA_DB`, default `apa.db`).
 Set `APA_PASSWORD` (and optionally `APA_USER`, default `captain`) to require HTTP basic auth for the whole site.
 
+The page footer shows the version (`git describe --tags`, or `dev` before the first tag) and the commit. The Docker build stamps both from the checkout's `.git`; pass `--build-arg VERSION=… --build-arg COMMIT=…` to override. A plain `go build` shows `dev` plus the commit Go records.
+
 A new database is seeded with the sample "Rack Attack" roster; any edit clears the sample banner.
 
 ## API (every call returns the full state JSON)
@@ -20,10 +22,11 @@ A new database is seeded with the sample "Rack Attack" roster; any edit clears t
 | POST | `/api/players` | `{name}` |
 | PATCH / DELETE | `/api/players/{id}` | `{name}` |
 | PUT | `/api/marks/{playerId}/{week}` | `{played, paid}` |
-| DELETE | `/api/marks` | clears every mark |
+| PUT | `/api/credits/{playerId}/{week}` | `{amount}`: extra paid on that night, credited toward future dues; `0` removes it |
+| DELETE | `/api/marks` | clears every mark and extra payment |
 | POST | `/api/weeks/{week}/pay-all` | |
-| PUT | `/api/weeks/{week}/extra` | `{amount, note}`: extra owed by each player who played that week (forfeit/ghost fee); `0` and `""` removes it |
-| DELETE | `/api/weeks/{week}` | clears that week |
+| PUT | `/api/weeks/{week}/extra` | `{amount, note}`: extra owed by each player who played that week (forfeit/ghost fee); `0` removes it |
+| DELETE | `/api/weeks/{week}` | clears that week's marks and extra payments |
 
 ## Docker
 

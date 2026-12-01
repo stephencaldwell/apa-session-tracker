@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -45,6 +46,13 @@ CREATE TABLE IF NOT EXISTS marks (
 	paid      INTEGER NOT NULL DEFAULT 0,
 	PRIMARY KEY (player_id, week)
 );
+-- Extra money a player handed over on a match night, credited toward future dues.
+CREATE TABLE IF NOT EXISTS credits (
+	player_id INTEGER NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+	week      INTEGER NOT NULL,
+	amount    REAL    NOT NULL,
+	PRIMARY KEY (player_id, week)
+);
 -- Extra charge added to every player who played that week (forfeit / ghost fee).
 CREATE TABLE IF NOT EXISTS week_extras (
 	week   INTEGER PRIMARY KEY,
@@ -69,8 +77,44 @@ type State struct {
 	Rule    string         `json:"rule"`
 	Players []Player       `json:"players"`
 	Marks   map[string]int `json:"marks"`
-	Extras  map[int]Extra  `json:"extras"`
-	Sample  bool           `json:"sample"`
+	// Credits are extra payments keyed like Marks ("<playerID>_<week>" = the
+	// night it was paid); they count toward the player's future dues.
+	Credits map[string]float64 `json:"credits"`
+	Extras  map[int]Extra      `json:"extras"`
+	Sample  bool               `json:"sample"`
+	Version string             `json:"version"`
+	Commit  string             `json:"commit"`
+}
+
+// Set at build time with -ldflags "-X main.version=... -X main.commit=...".
+var version, commit string
+
+// initBuildInfo fills in anything -ldflags didn't, using the VCS stamp
+// `go build` records when run inside the git checkout.
+func initBuildInfo() {
+	if version == "" {
+		version = "dev"
+	}
+	if commit != "" {
+		return
+	}
+	commit = "unknown"
+	bi, ok := debug.ReadBuildInfo()
+	if !ok {
+		return
+	}
+	dirty := false
+	for _, s := range bi.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			commit = s.Value
+		case "vcs.modified":
+			dirty = s.Value == "true"
+		}
+	}
+	if dirty && commit != "unknown" {
+		commit += "-dirty"
+	}
 }
 
 // Extra is an additional per-player charge for one week, owed by everyone
@@ -86,6 +130,8 @@ func main() {
 	addr := flag.String("addr", envOr("APA_ADDR", ":8080"), "listen address")
 	dbPath := flag.String("db", envOr("APA_DB", "apa.db"), "SQLite database file")
 	flag.Parse()
+	initBuildInfo()
+	log.Printf("apa %s (%s)", version, commit)
 
 	db, err := openDB(*dbPath)
 	if err != nil {
@@ -182,7 +228,7 @@ func seed(db *sql.DB) error {
 }
 
 func (a *app) load() (*State, error) {
-	s := &State{Players: []Player{}, Marks: map[string]int{}, Extras: map[int]Extra{}}
+	s := &State{Players: []Player{}, Marks: map[string]int{}, Credits: map[string]float64{}, Extras: map[int]Extra{}, Version: version, Commit: commit}
 	var sample int
 	err := a.db.QueryRow(`SELECT team, session, start, weeks, dues, rule, sample FROM settings WHERE id = 1`).
 		Scan(&s.Team, &s.Session, &s.Start, &s.Weeks, &s.Dues, &s.Rule, &sample)
@@ -222,7 +268,26 @@ func (a *app) load() (*State, error) {
 		return nil, err
 	}
 
-	ex, err := a.db.Query(`SELECT week, amount, note FROM week_extras`)
+	cr, err := a.db.Query(`SELECT player_id, week, amount FROM credits`)
+	if err != nil {
+		return nil, err
+	}
+	for cr.Next() {
+		var pid int64
+		var wk int
+		var amt float64
+		if err := cr.Scan(&pid, &wk, &amt); err != nil {
+			cr.Close()
+			return nil, err
+		}
+		s.Credits[strconv.FormatInt(pid, 10)+"_"+strconv.Itoa(wk)] = amt
+	}
+	cr.Close()
+	if err := cr.Err(); err != nil {
+		return nil, err
+	}
+
+	ex, err := a.db.Query(`SELECT week, amount, note FROM week_extras WHERE amount > 0`)
 	if err != nil {
 		return nil, err
 	}
@@ -268,7 +333,9 @@ func (a *app) api(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPut && match(parts, "marks", "*", "*"):
 		err = a.mutate(func(tx *sql.Tx) error { return setMark(tx, r, parts[1], parts[2]) })
 	case r.Method == http.MethodDelete && match(parts, "marks"):
-		err = a.mutate(func(tx *sql.Tx) error { _, e := tx.Exec(`DELETE FROM marks`); return e })
+		err = a.mutate(func(tx *sql.Tx) error { _, e := tx.Exec(`DELETE FROM marks; DELETE FROM credits`); return e })
+	case r.Method == http.MethodPut && match(parts, "credits", "*", "*"):
+		err = a.mutate(func(tx *sql.Tx) error { return setCredit(tx, r, parts[1], parts[2]) })
 	case r.Method == http.MethodPost && match(parts, "weeks", "*", "pay-all"):
 		err = a.mutate(func(tx *sql.Tx) error { return payAll(tx, parts[1]) })
 	case r.Method == http.MethodPut && match(parts, "weeks", "*", "extra"):
@@ -530,7 +597,46 @@ func clearWeek(tx *sql.Tx, wkStr string) error {
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(`DELETE FROM marks WHERE week = ?`, wk)
+	if _, err = tx.Exec(`DELETE FROM marks WHERE week = ?`, wk); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`DELETE FROM credits WHERE week = ?`, wk)
+	return err
+}
+
+// setCredit records extra money a player paid on a given night, beyond that
+// week's dues; it is credited against whatever they owe later. 0 removes it.
+func setCredit(tx *sql.Tx, r *http.Request, pidStr, wkStr string) error {
+	pid, err := parseID(pidStr)
+	if err != nil {
+		return err
+	}
+	wk, err := parseWeek(tx, wkStr)
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Amount float64 `json:"amount"`
+	}
+	if err := decode(r, &in); err != nil {
+		return err
+	}
+	if in.Amount < 0 || in.Amount > 10000 {
+		return bad("invalid amount")
+	}
+	var exists int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM players WHERE id = ?`, pid).Scan(&exists); err != nil {
+		return err
+	}
+	if exists == 0 {
+		return notFound("player not found")
+	}
+	if in.Amount == 0 {
+		_, err = tx.Exec(`DELETE FROM credits WHERE player_id = ? AND week = ?`, pid, wk)
+		return err
+	}
+	_, err = tx.Exec(`INSERT INTO credits (player_id, week, amount) VALUES (?, ?, ?)
+		ON CONFLICT (player_id, week) DO UPDATE SET amount = excluded.amount`, pid, wk, in.Amount)
 	return err
 }
 
@@ -550,7 +656,7 @@ func setExtra(tx *sql.Tx, r *http.Request, wkStr string) error {
 	if len(in.Note) > 100 {
 		return bad("note too long")
 	}
-	if in.Amount == 0 && in.Note == "" {
+	if in.Amount == 0 { // no amount means no charge, whatever the note says
 		_, err = tx.Exec(`DELETE FROM week_extras WHERE week = ?`, wk)
 		return err
 	}

@@ -90,9 +90,18 @@ details.extra[open]{padding-bottom:16px}
 details.extra p{margin:0 0 12px;font-size:14px;color:var(--mute)}
 .xtag{display:inline-block;background:#b3261e;color:#fff;border-radius:99px;font-size:12px;font-weight:700;padding:1px 8px;margin-left:4px}
 th.x1{color:#b3261e}
+.ahd{border:0;background:none;padding:0 0 0 2px;font-size:13px;font-weight:700;color:light-dark(var(--felt),var(--ball));text-decoration:underline;text-underline-offset:2px}
+.nm small{white-space:normal}
+.dlg h3{margin:0 0 4px;font-size:19px;line-height:1.2}
+.dlg .note{margin:0 0 14px}
+.dlg label{margin-bottom:12px}
+.quick{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
+td.cr{color:light-dark(var(--felt),#7fd1a5);font-weight:700}
+footer{max-width:760px;margin:0 auto;padding:0 max(4vw,16px) 28px;font-size:13px;color:var(--mute);text-align:center}
+footer a{color:inherit}
 .dlg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:20px;z-index:20}
 .dlg.open{display:flex}
-.dlg div{background:var(--card);border-radius:18px;padding:20px;max-width:360px;width:100%}
+.dlg>div{background:var(--card);border-radius:18px;padding:20px;max-width:360px;width:100%}
 .dlg p{margin:0 0 16px}
 .dlg .bulk{justify-content:flex-end;margin:0}
 @media(max-width:420px){.row{grid-template-columns:minmax(0,1fr) auto auto;padding:10px}.tg{min-width:74px;height:50px;font-size:14px}.tg span.lbl{display:none}.tg svg{width:24px;height:24px}}
@@ -113,6 +122,11 @@ th.x1{color:#b3261e}
   </div>
 </header>
 <main id="view"></main>
+<footer id="foot"></footer>
+<div class="dlg" id="xpay" role="dialog" aria-modal="true" aria-labelledby="xpayT"><div><h3 id="xpayT"></h3><p class="note" id="xpayN"></p>
+<label>Extra paid tonight ($)<input type="number" inputmode="decimal" min="0" step="0.5" id="xpayAmt"></label>
+<div class="quick" id="xpayQ"></div>
+<div class="bulk"><button class="btn" id="xpayNo">Cancel</button><button class="btn pri" id="xpayYes">Save</button></div></div></div>
 <div class="dlg" id="dlg"><div><p id="dlgmsg"></p><div class="bulk"><button class="btn" id="dlgno">Cancel</button><button class="btn pri" id="dlgyes">Yes</button></div></div></div>
 
 
@@ -125,7 +139,7 @@ const money = n => '$' + (Math.round(n*100)/100).toFixed(Number.isInteger(n)?0:2
 const BALL = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" opacity=".25"/><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="11" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><text x="12" y="13.4" font-size="6" font-weight="800" text-anchor="middle" fill="currentColor">8</text></svg>';
 const CASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
 
-let S = {team:'',session:'',start:'',weeks:16,dues:0,rule:'played',players:[],marks:{},extras:{},sample:false};
+let S = {team:'',session:'',start:'',weeks:16,dues:0,rule:'played',players:[],marks:{},credits:{},extras:{},sample:false};
 let xOpenWeek = 0;   // week whose extra-charge panel the user opened
 let tab = ls.get('apa-tab') || 'night';
 let cur = +ls.get('apa-week') || 1;
@@ -133,6 +147,9 @@ let pending = 0;
 
 const mk = (pid,w) => S.marks[pid+'_'+w] || 0;
 const setMk = (pid,w,v) => { if(v) S.marks[pid+'_'+w]=v; else delete S.marks[pid+'_'+w]; };
+// Extra money paid on night w beyond that week's dues, credited toward future weeks.
+const credit = (pid,w) => S.credits[pid+'_'+w] || 0;
+const creditTotal = pid => Object.keys(S.credits).reduce((t,k)=>t + (k.startsWith(pid+'_') ? S.credits[k] : 0), 0);
 const weekHas = w => S.players.some(p=>mk(p.id,w));
 const xtra = w => (S.extras[w] && S.extras[w].amount) || 0;   // extra charge per player who played week w
 const xnote = w => (S.extras[w] && S.extras[w].note) || '';
@@ -153,7 +170,9 @@ function playerTotals(p){
     if(m&2) paid+=weekCharge(m,w);
     if(S.rule==='played' ? (m&1) : (w<=lw)) due+=S.dues;
   }
-  return {played, paid, owed: Math.max(0, Math.round((due-paid)*100)/100)};
+  paid += creditTotal(p.id);
+  const bal = Math.round((due-paid)*100)/100;
+  return {played, paid, owed: Math.max(0, bal), credit: Math.max(0, -bal)};
 }
 
 function status(t){ $('status').textContent = t; }
@@ -187,20 +206,22 @@ function renderNight(){
   const chips = Array.from({length:S.weeks},(_,i)=>i+1).map(w=>
     `<button class="wk${weekHas(w)?' has':''}" data-w="${w}" aria-pressed="${w===cur}" aria-label="Week ${w}">${w}</button>`).join('');
   const played = S.players.filter(p=>mk(p.id,cur)&1).length;
-  const collected = S.players.reduce((t,p)=>{ const m=mk(p.id,cur); return t + (m&2 ? weekCharge(m,cur) : 0); }, 0);
+  let collected = 0, extraTonight = 0;
+  for(const p of S.players){ const m=mk(p.id,cur); if(m&2) collected += weekCharge(m,cur); extraTonight += credit(p.id,cur); }
+  collected += extraTonight;
   const xa = xtra(cur), xn = xnote(cur);
   const rows = S.players.length ? S.players.map(p=>{
     const m = mk(p.id,cur), t = playerTotals(p);
     return `<div class="row">
-      <div class="nm">${esc(p.name)}<small>${t.played} played${t.owed?` · owes ${money(t.owed)}`:''}</small></div>
+      <div class="nm">${esc(p.name)}<small>${t.played} played${t.owed?` · owes ${money(t.owed)}`:''}${t.credit?` · ${money(t.credit)} credit`:''} · <button class="ahd" data-xpay="${esc(p.id)}">${credit(p.id,cur)?`Paid ${money(credit(p.id,cur))} extra`:'Paid extra'}</button></small></div>
       <button class="tg pl" data-p="${esc(p.id)}" data-b="1" aria-pressed="${!!(m&1)}" aria-label="${esc(p.name)} played">${BALL}<span class="lbl">Played</span></button>
       <button class="tg pd" data-p="${esc(p.id)}" data-b="2" aria-pressed="${!!(m&2)}" aria-label="${esc(p.name)} paid">${CASH}<span class="lbl">Paid</span></button>
     </div>`}).join('') : `<div class="empty">No players yet. Add your roster in Setup.</div>`;
   const d = weekDate(cur);
   return `<div class="weekbar"><button class="arrow" id="prev" aria-label="Previous week">‹</button><div class="weeks" id="weeks">${chips}</div><button class="arrow" id="next" aria-label="Next week">›</button></div>
-  <div class="wkhead"><h2>Week ${cur}${d?` · ${esc(d)}`:''}</h2><div class="tally"><b>${played}</b> played · <b>${money(collected)}</b> collected${xa?`<span class="xtag">+${money(xa)} ${esc(xn||'extra')} each</span>`:''}</div></div>
+  <div class="wkhead"><h2>Week ${cur}${d?` · ${esc(d)}`:''}</h2><div class="tally"><b>${played}</b> played · <b>${money(collected)}</b> collected${extraTonight?` (incl. ${money(extraTonight)} extra)`:''}${xa?`<span class="xtag">+${money(xa)} ${esc(xn||'extra')} each</span>`:''}</div></div>
   <div class="rows">${rows}</div>
-  ${S.players.length?`<details class="extra" id="xbox"${xOpenWeek===cur||xa||xn?' open':''}><summary>Extra charge for week ${cur}${xa?` · ${money(xa)} each`:''}</summary>
+  ${S.players.length?`<details class="extra" id="xbox"${xOpenWeek===cur||xa?' open':''}><summary>Extra charge for week ${cur}${xa?` · ${money(xa)} each`:''}</summary>
     <p>Forfeited or ghosted? Add an amount owed by everyone marked Played this week, on top of their ${money(S.dues)} dues.</p>
     <div class="two"><label>Amount per player ($)<input type="number" inputmode="decimal" min="0" step="0.5" id="xamt" value="${xa||''}" placeholder="0"></label>
     <label>Reason<input id="xnote" value="${esc(xn)}" placeholder="e.g. Forfeit"></label></div></details>`:''}
@@ -210,12 +231,12 @@ function renderNight(){
 
 function renderSeason(){
   const lw = lastWeek(); let tp=0,to=0,tg=0;
-  const head = '<th class="n">Player</th>' + Array.from({length:S.weeks},(_,i)=>xtra(i+1)?`<th class="x1" title="+${money(xtra(i+1))} ${esc(xnote(i+1)||'extra')} per player who played">${i+1}+</th>`:`<th>${i+1}</th>`).join('') + '<th>Played</th><th>Paid</th><th>Owes</th>';
+  const head = '<th class="n">Player</th>' + Array.from({length:S.weeks},(_,i)=>xtra(i+1)?`<th class="x1" title="+${money(xtra(i+1))} ${esc(xnote(i+1)||'extra')} per player who played">${i+1}+</th>`:`<th>${i+1}</th>`).join('') + '<th>Played</th><th>Paid</th><th>Owes</th><th>Credit</th>';
   const body = S.players.map(p=>{
     const t = playerTotals(p); tp+=t.paid; to+=t.owed; tg+=t.played;
     let cells=''; for(let w=1;w<=S.weeks;w++){ const m=mk(p.id,w);
       cells += `<td><button class="cell" data-go="${w}" aria-label="Week ${w}: ${m&1?'played':'did not play'}, ${m&2?'paid':'not paid'}"><i class="dot${m&1?' on':''}"></i><i class="cash${m&2?' on':''}">$</i></button></td>`; }
-    return `<tr><td class="n">${esc(p.name)}</td>${cells}<td class="num">${t.played}</td><td class="num">${money(t.paid)}</td><td class="num${t.owed?' owe':''}">${t.owed?money(t.owed):'—'}</td></tr>`;
+    return `<tr><td class="n">${esc(p.name)}</td>${cells}<td class="num">${t.played}</td><td class="num">${money(t.paid)}</td><td class="num${t.owed?' owe':''}">${t.owed?money(t.owed):'—'}</td><td class="num${t.credit?' cr':''}">${t.credit?money(t.credit):'—'}</td></tr>`;
   }).join('');
   return `<div class="cards">
     <div class="stat"><b>${money(tp)}</b><span>Dues collected</span></div>
@@ -224,7 +245,7 @@ function renderSeason(){
     <div class="stat"><b>${tg}</b><span>Player-matches played</span></div></div>
   ${S.players.length?`<div class="scroll"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`:'<div class="empty" style="margin-top:16px">Add players in Setup to see the season grid.</div>'}
   <div class="legend"><span><i class="dot on"></i>Played</span><span><i class="cash on" style="display:inline-block;text-align:center">$</i>Paid</span><span>Tap any week to open it</span></div>
-  <p class="note">Owed counts ${S.rule==='played'?'every week a player played but hasn’t paid':`every week through week ${lw||0} a player hasn’t paid`} at ${money(S.dues)} a week, plus any extra charge (weeks marked +) for players who played that week. Change the rule in Setup.</p>
+  <p class="note">Owed counts ${S.rule==='played'?'every week a player played but hasn’t paid':`every week through week ${lw||0} a player hasn’t paid`} at ${money(S.dues)} a week, plus any extra charge (weeks marked +) for players who played that week. Extra paid on any night is credited toward future weeks. Change the rule in Setup.</p>
   <div class="bulk"><button class="btn" id="copycsv">Copy as spreadsheet (CSV)</button></div>`;
 }
 
@@ -239,11 +260,38 @@ function renderSetup(){
     <label>Dues are owed<select id="frule"><option value="played"${S.rule==='played'?' selected':''}>Weeks played</option><option value="every"${S.rule==='every'?' selected':''}>Every week</option></select></label></div>
     <fieldset><legend>Roster (${S.players.length})</legend><div class="pl-edit">${pl}</div>
       <div class="pl-row"><input id="newp" placeholder="Add a player" enterkeyhint="done"><button type="button" class="x" id="addp" aria-label="Add player" style="color:var(--felt)">+</button></div></fieldset>
-    <div class="bulk"><button type="button" class="btn warn" id="clearall">Clear all played / paid marks</button></div>
+    <div class="bulk"><button type="button" class="btn warn" id="clearall">Clear all played / paid marks and extra payments</button></div>
   </form>`;
 }
 
+const REPO = 'https://github.com/stephencaldwell/apa-session-tracker';
+function renderFooter(){
+  if(!S.version) return;
+  const hash = (S.commit||'').replace(/-dirty$/,''), real = /^[0-9a-f]{7,40}$/.test(hash);
+  const short = real ? hash.slice(0,7) + (S.commit.endsWith('-dirty')?'-dirty':'') : esc(S.commit||'unknown');
+  $('foot').innerHTML = `${esc(S.version)} · ${real?`<a href="${REPO}/commit/${hash}" target="_blank" rel="noopener">${short}</a>`:short}`;
+}
+
+// Dialog for recording extra money a player paid tonight toward future weeks.
+function openXpay(pid){
+  const p = S.players.find(x=>String(x.id)===String(pid)); if(!p) return;
+  const w = cur, have = credit(p.id,w);
+  $('xpayT').textContent = `${p.name}: extra paid on week ${w}`;
+  $('xpayN').textContent = `Money beyond this week's dues. It's credited toward whatever ${p.name} owes in later weeks.`;
+  $('xpayAmt').value = have || '';
+  $('xpayQ').innerHTML = S.dues ? [1,2,3,4].map(n=>`<button type="button" class="btn" data-n="${n}">${n} week${n>1?'s':''} · ${money(n*S.dues)}</button>`).join('') : '';
+  $('xpayQ').onclick = e=>{ const b=e.target.closest('[data-n]'); if(b) $('xpayAmt').value = +b.dataset.n * S.dues; };
+  const close = ()=> $('xpay').classList.remove('open');
+  $('xpayNo').onclick = close;
+  $('xpayYes').onclick = ()=>{ const amt = Math.max(0, parseFloat($('xpayAmt').value)||0); close();
+    if(amt===have) return;
+    change(()=>{ if(amt) S.credits[p.id+'_'+w]=amt; else delete S.credits[p.id+'_'+w]; }, 'PUT', `credits/${p.id}/${w}`, {amount:amt}); };
+  $('xpayAmt').onkeydown = e=>{ if(e.key==='Enter'){ e.preventDefault(); $('xpayYes').click(); } if(e.key==='Escape') close(); };
+  $('xpay').classList.add('open'); $('xpayAmt').focus(); $('xpayAmt').select();
+}
+
 function render(){
+  renderFooter();
   $('team').textContent = S.team || 'My APA team';
   $('sess').textContent = (S.session||'Session') + ' · ' + money(S.dues) + ' dues/week';
   for(const t of ['night','season','setup']) $('t-'+t).setAttribute('aria-selected', t===tab);
@@ -268,23 +316,27 @@ function bind(){
     });
     if($('xbox')){
       $('xbox').querySelector('summary').onclick = ()=>{ xOpenWeek = $('xbox').open ? 0 : cur; };
+      // A charge exists only while its amount is above 0; clearing the amount removes it, reason and all.
+      // A reason typed before the amount stays in the field until there's an amount to save it with.
       const sendX = ()=>{ const w=cur, amt=parseFloat($('xamt').value)||0, note=$('xnote').value.trim();
-        if(amt<0) return;
-        change(()=>{ if(amt||note) S.extras[w]={amount:amt,note}; else delete S.extras[w]; }, 'PUT', `weeks/${w}/extra`, {amount:amt, note}); };
+        if(amt<0 || (!amt && !S.extras[w])) return;
+        xOpenWeek = w;   // keep the panel open while it's being edited
+        change(()=>{ if(amt) S.extras[w]={amount:amt,note}; else delete S.extras[w]; }, 'PUT', `weeks/${w}/extra`, amt ? {amount:amt, note} : {amount:0, note:''}); };
       $('xamt').onchange = sendX; $('xnote').onchange = sendX;
     }
     if($('payall')) $('payall').onclick = ()=>{ const w=cur;
       change(()=>S.players.forEach(p=>{ const m=mk(p.id,w); if(m&1) setMk(p.id,w,m|2); }), 'POST', `weeks/${w}/pay-all`); };
     if($('clearwk')) $('clearwk').onclick = ()=>{ const w=cur;
-      confirmBox(`Clear all played and paid marks for week ${w}?`, ()=>change(()=>S.players.forEach(p=>setMk(p.id,w,0)), 'DELETE', `weeks/${w}`)); };
+      confirmBox(`Clear all played and paid marks and extra payments for week ${w}?`, ()=>change(()=>S.players.forEach(p=>{ setMk(p.id,w,0); delete S.credits[p.id+'_'+w]; }), 'DELETE', `weeks/${w}`)); };
+    document.querySelectorAll('[data-xpay]').forEach(b=>b.onclick=()=>openXpay(b.dataset.xpay));
   } else if(tab==='season'){
     document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{ tab='night'; ls.set('apa-tab',tab); goWeek(+b.dataset.go); });
     if($('copycsv')) $('copycsv').onclick = async e=>{
       const q=v=>'"'+String(v).replace(/"/g,'""')+'"';
-      const hdr=['Player',...Array.from({length:S.weeks},(_,i)=>'Wk '+(i+1)+(xtra(i+1)?` (+${xtra(i+1)} ${xnote(i+1)||'extra'})`:'')),'Played','Paid','Owes'];
+      const hdr=['Player',...Array.from({length:S.weeks},(_,i)=>'Wk '+(i+1)+(xtra(i+1)?` (+${xtra(i+1)} ${xnote(i+1)||'extra'})`:'')),'Played','Paid','Owes','Credit'];
       const lines=[hdr.map(q).join(',')].concat(S.players.map(p=>{ const t=playerTotals(p);
         const ws=Array.from({length:S.weeks},(_,i)=>{const m=mk(p.id,i+1);return (m&1?'P':'')+(m&2?'$':'');});
-        return [p.name,...ws,t.played,t.paid,t.owed].map(q).join(','); }));
+        return [p.name,...ws,t.played,t.paid,t.owed,t.credit].map(q).join(','); }));
       try{ await navigator.clipboard.writeText(lines.join('\n')); e.target.textContent='Copied — paste into any spreadsheet'; }
       catch(err){ e.target.textContent='Copy blocked by this browser'; }
     };
@@ -303,7 +355,7 @@ function bind(){
       change(()=>S.players.push({id:'new',name:n}), 'POST', 'players', {name:n}); setTimeout(()=>$('newp')&&$('newp').focus(),0); };
     $('addp').onclick=add; $('newp').onkeydown=e=>{ if(e.key==='Enter'){ e.preventDefault(); add(); } };
     $('f').onsubmit=e=>e.preventDefault();
-    $('clearall').onclick=()=>confirmBox('Clear every played and paid mark for the whole session? Players stay.', ()=>change(()=>{ S.marks={}; }, 'DELETE', 'marks'));
+    $('clearall').onclick=()=>confirmBox('Clear every played and paid mark and extra payment for the whole session? Players stay.', ()=>change(()=>{ S.marks={}; S.credits={}; }, 'DELETE', 'marks'));
   }
 }
 

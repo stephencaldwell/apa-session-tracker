@@ -1,6 +1,8 @@
 name: Deploy
 
-# Manual deploy to stephencaldwell.com: Actions → Deploy → Run workflow.
+# Deploy to stephencaldwell.com. Run it by hand (Actions → Deploy → Run
+# workflow), or tick "deploy" when running the Release workflow, which calls
+# this workflow with the version it just released.
 on:
   workflow_dispatch:
     inputs:
@@ -8,11 +10,20 @@ on:
         description: 'Release tag to deploy (e.g. v1.2.0). Leave blank for the latest release, or "main" for the tip of main.'
         required: false
         default: ''
-
-# Never run two deploys at once; let an in-progress one finish.
-concurrency:
-  group: deploy-production
-  cancel-in-progress: false
+  workflow_call:
+    inputs:
+      version:
+        description: Release tag to deploy (blank = latest release, "main" = tip of main).
+        type: string
+        required: false
+        default: ''
+    secrets:
+      DEPLOY_SSH_KEY:
+        required: false # checked with a clearer error in the job
+      DEPLOY_KNOWN_HOSTS:
+        required: false
+      DEPLOY_USER:
+        required: false
 
 permissions:
   contents: read
@@ -21,6 +32,11 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Never run two deploys at once; let an in-progress one finish. (Job-level
+    # so it also applies when Release calls this workflow.)
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     env:
       DEPLOY_HOST: stephencaldwell.com
       DEPLOY_USER: ${{ secrets.DEPLOY_USER || 'stephen' }}

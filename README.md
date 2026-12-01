@@ -22,10 +22,11 @@ A new database is seeded with the sample "Rack Attack" roster; any edit clears t
 | POST | `/api/players` | `{name}` |
 | PATCH / DELETE | `/api/players/{id}` | `{name}` |
 | PUT | `/api/marks/{playerId}/{week}` | `{played, paid}` |
-| DELETE | `/api/marks` | clears every mark |
+| PUT | `/api/credits/{playerId}/{week}` | `{amount}`: extra paid on that night, credited toward future dues; `0` removes it |
+| DELETE | `/api/marks` | clears every mark and extra payment |
 | POST | `/api/weeks/{week}/pay-all` | |
-| PUT | `/api/weeks/{week}/extra` | `{amount, note}`: extra owed by each player who played that week (forfeit/ghost fee); `0` and `""` removes it |
-| DELETE | `/api/weeks/{week}` | clears that week |
+| PUT | `/api/weeks/{week}/extra` | `{amount, note}`: extra owed by each player who played that week (forfeit/ghost fee); `0` removes it |
+| DELETE | `/api/weeks/{week}` | clears that week's marks and extra payments |
 
 ## Docker
 

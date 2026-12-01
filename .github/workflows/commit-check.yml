@@ -1,0 +1,50 @@
+name: Conventional commits
+
+# Every commit that lands on main must have a Conventional Commit message,
+# since the Release workflow works out the version from them. Make this a
+# required status check on main (Settings → Branches) so non-conforming PRs
+# can't be merged.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened] # "edited" re-checks a retitled PR
+  push:
+    branches: [main] # backstop for direct pushes
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check PR commits
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: .github/scripts/check-commits.sh "$BASE..$HEAD"
+
+      # A squash merge uses the PR title as the commit message on main.
+      - name: Check PR title
+        if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: .github/scripts/check-commits.sh --message "$TITLE"
+
+      - name: Check pushed commits
+        if: github.event_name == 'push'
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+        run: |
+          if [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
+            .github/scripts/check-commits.sh "$AFTER" # new branch: check all of it
+          else
+            .github/scripts/check-commits.sh "$BEFORE..$AFTER"
+          fi

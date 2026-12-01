@@ -1,0 +1,88 @@
+name: Deploy
+
+# Manual deploy to stephencaldwell.com: Actions → Deploy → Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release tag to deploy (e.g. v1.2.0). Leave blank for the latest release, or "main" for the tip of main.'
+        required: false
+        default: ''
+
+# Never run two deploys at once; let an in-progress one finish.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DEPLOY_HOST: stephencaldwell.com
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER || 'stephen' }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - name: Check version input
+        run: |
+          if ! [[ "$VERSION" =~ ^(main|v[0-9]+\.[0-9]+\.[0-9]+)?$ ]]; then
+            echo "::error::version must be blank, \"main\", or a tag like v1.2.0 (got \"$VERSION\")"
+            exit 1
+          fi
+
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$SSH_PRIVATE_KEY" ] || [ -z "$SSH_KNOWN_HOSTS" ]; then
+            echo "::error::Set the DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS repository secrets."
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Update checkout and recreate the apa container
+        run: |
+          # VERSION was validated above, so it is safe to pass as an argument.
+          ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" "bash -s -- '$VERSION'" <<'REMOTE'
+          set -euo pipefail
+          version=${1:-}
+
+          cd /home/stephen/web/apa-session-tracker
+          git fetch --tags --prune origin
+          if [ "$version" = main ]; then
+            git checkout -q main
+            git pull --ff-only
+          else
+            if [ -z "$version" ]; then
+              version=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -1)
+              if [ -z "$version" ]; then
+                echo "No release tags yet; deploy \"main\" or merge a PR to create one." >&2
+                exit 1
+              fi
+            fi
+            git checkout -q --detach "refs/tags/$version"
+          fi
+          echo "Deploying $(git describe --tags --always) ($(git rev-parse --short HEAD))"
+
+          cd /home/stephen/web
+          if docker compose version >/dev/null 2>&1; then
+            compose="docker compose"
+          else
+            compose="docker-compose"
+          fi
+          $compose up -d --build --force-recreate apa
+          $compose ps apa
+          REMOTE
+
+      - name: Remove SSH key
+        if: always()
+        run: rm -f ~/.ssh/id_deploy

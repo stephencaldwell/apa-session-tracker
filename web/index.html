@@ -48,6 +48,11 @@ h2{font-size:24px;line-height:1.1;margin:0;font-weight:800}
 .nm small{display:block;font-weight:400;color:var(--mute);font-size:13px}
 .tg{min-width:92px;height:52px;border-radius:14px;border:2px solid var(--line);background:transparent;font-weight:700;display:flex;align-items:center;justify-content:center;gap:6px;transition:transform .08s}
 .tg:active{transform:scale(.96)}
+.tg:disabled{cursor:default;transform:none;opacity:1}
+.tg:disabled[aria-pressed=false]{opacity:.45}
+.signin{display:none;color:#fff;font-size:13px;font-weight:700;margin-top:8px;text-align:right;text-underline-offset:2px}
+.ro .signin{display:block}
+.ro #t-setup{display:none}
 .tg svg{width:20px;height:20px;flex:none}
 .tg.pl[aria-pressed=true]{background:var(--felt);border-color:var(--felt);color:#fff}
 .tg.pd[aria-pressed=true]{background:var(--ball);border-color:var(--ball);color:var(--ballInk)}
@@ -113,7 +118,7 @@ footer a{color:inherit}
 <header>
   <div class="top">
     <div><h1 id="team"></h1><div class="sub" id="sess"></div></div>
-    <div class="status" id="status">Loading…</div>
+    <div><div class="status" id="status">Loading…</div><a class="signin" href="/login">Sign in to edit</a></div>
   </div>
   <div class="tabs" role="tablist">
     <button role="tab" id="t-night" aria-selected="true">Match night</button>
@@ -139,7 +144,9 @@ const money = n => '$' + (Math.round(n*100)/100).toFixed(Number.isInteger(n)?0:2
 const BALL = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="currentColor" opacity=".25"/><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="11" r="4.2" fill="none" stroke="currentColor" stroke-width="1.8"/><text x="12" y="13.4" font-size="6" font-weight="800" text-anchor="middle" fill="currentColor">8</text></svg>';
 const CASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
 
-let S = {team:'',session:'',start:'',weeks:16,dues:0,rule:'played',players:[],marks:{},credits:{},extras:{},sample:false};
+let S = {team:'',session:'',start:'',weeks:16,dues:0,rule:'played',players:[],marks:{},credits:{},extras:{},sample:false,editable:true};
+// Read-only until the server says this visitor may edit (no password set, or signed in).
+const ro = () => S.editable === false;
 let xOpenWeek = 0;   // week whose extra-charge panel the user opened
 let tab = ls.get('apa-tab') || 'night';
 let cur = +ls.get('apa-week') || 1;
@@ -183,9 +190,9 @@ async function request(method, path, body){
   if(!r.ok) throw new Error((await r.text()).trim() || r.statusText);
   return r.json();
 }
-function apply(next){ S = next; cur = Math.max(1, Math.min(cur, S.weeks)); render(); }
+function apply(next){ S = next; cur = Math.max(1, Math.min(cur, S.weeks)); if(ro() && tab==='setup') tab='night'; render(); }
 async function load(){
-  try { apply(await request('GET','state')); status('Saved'); }
+  try { apply(await request('GET','state')); status(ro() ? 'View only' : 'Saved'); }
   catch(e){ status('Offline'); }
 }
 // change applies fn locally for instant feedback, then sends the request and adopts the server's answer.
@@ -213,20 +220,20 @@ function renderNight(){
   const rows = S.players.length ? S.players.map(p=>{
     const m = mk(p.id,cur), t = playerTotals(p);
     return `<div class="row">
-      <div class="nm">${esc(p.name)}<small>${t.played} played${t.owed?` · owes ${money(t.owed)}`:''}${t.credit?` · ${money(t.credit)} credit`:''} · <button class="ahd" data-xpay="${esc(p.id)}">${credit(p.id,cur)?`Paid ${money(credit(p.id,cur))} extra`:'Paid extra'}</button></small></div>
-      <button class="tg pl" data-p="${esc(p.id)}" data-b="1" aria-pressed="${!!(m&1)}" aria-label="${esc(p.name)} played">${BALL}<span class="lbl">Played</span></button>
-      <button class="tg pd" data-p="${esc(p.id)}" data-b="2" aria-pressed="${!!(m&2)}" aria-label="${esc(p.name)} paid">${CASH}<span class="lbl">Paid</span></button>
-    </div>`}).join('') : `<div class="empty">No players yet. Add your roster in Setup.</div>`;
+      <div class="nm">${esc(p.name)}<small>${t.played} played${t.owed?` · owes ${money(t.owed)}`:''}${t.credit?` · ${money(t.credit)} credit`:''} ${ro() ? (credit(p.id,cur)?` · paid ${money(credit(p.id,cur))} extra`:'') : ` · <button class="ahd" data-xpay="${esc(p.id)}">${credit(p.id,cur)?`Paid ${money(credit(p.id,cur))} extra`:'Paid extra'}</button>`}</small></div>
+      <button class="tg pl" data-p="${esc(p.id)}" data-b="1"${ro()?' disabled':''} aria-pressed="${!!(m&1)}" aria-label="${esc(p.name)} played">${BALL}<span class="lbl">Played</span></button>
+      <button class="tg pd" data-p="${esc(p.id)}" data-b="2"${ro()?' disabled':''} aria-pressed="${!!(m&2)}" aria-label="${esc(p.name)} paid">${CASH}<span class="lbl">Paid</span></button>
+    </div>`}).join('') : `<div class="empty">No players yet.${ro()?'':' Add your roster in Setup.'}</div>`;
   const d = weekDate(cur);
   return `<div class="weekbar"><button class="arrow" id="prev" aria-label="Previous week">‹</button><div class="weeks" id="weeks">${chips}</div><button class="arrow" id="next" aria-label="Next week">›</button></div>
   <div class="wkhead"><h2>Week ${cur}${d?` · ${esc(d)}`:''}</h2><div class="tally"><b>${played}</b> played · <b>${money(collected)}</b> collected${extraTonight?` (incl. ${money(extraTonight)} extra)`:''}${xa?`<span class="xtag">+${money(xa)} ${esc(xn||'extra')} each</span>`:''}</div></div>
   <div class="rows">${rows}</div>
-  ${S.players.length?`<details class="extra" id="xbox"${xOpenWeek===cur||xa?' open':''}><summary>Extra charge for week ${cur}${xa?` · ${money(xa)} each`:''}</summary>
+  ${S.players.length && !ro()?`<details class="extra" id="xbox"${xOpenWeek===cur||xa?' open':''}><summary>Extra charge for week ${cur}${xa?` · ${money(xa)} each`:''}</summary>
     <p>Forfeited or ghosted? Add an amount owed by everyone marked Played this week, on top of their ${money(S.dues)} dues.</p>
     <div class="two"><label>Amount per player ($)<input type="number" inputmode="decimal" min="0" step="0.5" id="xamt" value="${xa||''}" placeholder="0"></label>
     <label>Reason<input id="xnote" value="${esc(xn)}" placeholder="e.g. Forfeit"></label></div></details>`:''}
-  ${S.players.length?`<div class="bulk"><button class="btn pri" id="payall">Mark everyone who played as paid</button><button class="btn" id="clearwk">Clear week ${cur}</button></div>`:''}
-  ${S.sample?'<p class="note">Sample roster and marks shown — rename players in Setup, or clear everything there.</p>':''}`;
+  ${S.players.length && !ro()?`<div class="bulk"><button class="btn pri" id="payall">Mark everyone who played as paid</button><button class="btn" id="clearwk">Clear week ${cur}</button></div>`:''}
+  ${S.sample && !ro()?'<p class="note">Sample roster and marks shown — rename players in Setup, or clear everything there.</p>':''}`;
 }
 
 function renderSeason(){
@@ -243,9 +250,9 @@ function renderSeason(){
     <div class="stat"><b>${money(to)}</b><span>Still owed</span></div>
     <div class="stat"><b>${lw||0} / ${S.weeks}</b><span>Weeks with activity</span></div>
     <div class="stat"><b>${tg}</b><span>Player-matches played</span></div></div>
-  ${S.players.length?`<div class="scroll"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`:'<div class="empty" style="margin-top:16px">Add players in Setup to see the season grid.</div>'}
+  ${S.players.length?`<div class="scroll"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`:`<div class="empty" style="margin-top:16px">${ro()?'No players yet.':'Add players in Setup to see the season grid.'}</div>`}
   <div class="legend"><span><i class="dot on"></i>Played</span><span><i class="cash on" style="display:inline-block;text-align:center">$</i>Paid</span><span>Tap any week to open it</span></div>
-  <p class="note">Owed counts ${S.rule==='played'?'every week a player played but hasn’t paid':`every week through week ${lw||0} a player hasn’t paid`} at ${money(S.dues)} a week, plus any extra charge (weeks marked +) for players who played that week. Extra paid on any night is credited toward future weeks. Change the rule in Setup.</p>
+  <p class="note">Owed counts ${S.rule==='played'?'every week a player played but hasn’t paid':`every week through week ${lw||0} a player hasn’t paid`} at ${money(S.dues)} a week, plus any extra charge (weeks marked +) for players who played that week. Extra paid on any night is credited toward future weeks.${ro()?'':' Change the rule in Setup.'}</p>
   <div class="bulk"><button class="btn" id="copycsv">Copy as spreadsheet (CSV)</button></div>`;
 }
 
@@ -292,6 +299,7 @@ function openXpay(pid){
 
 function render(){
   renderFooter();
+  document.body.classList.toggle('ro', ro());
   $('team').textContent = S.team || 'My APA team';
   $('sess').textContent = (S.session||'Session') + ' · ' + money(S.dues) + ' dues/week';
   for(const t of ['night','season','setup']) $('t-'+t).setAttribute('aria-selected', t===tab);
@@ -310,7 +318,7 @@ function bind(){
     const c=document.querySelector('.wk[aria-pressed=true]'); if(c) c.scrollIntoView({inline:'center',block:'nearest'});
     $('weeks').onclick = e=>{ const b=e.target.closest('.wk'); if(b) goWeek(+b.dataset.w); };
     $('prev').onclick = ()=>goWeek(cur-1); $('next').onclick = ()=>goWeek(cur+1);
-    document.querySelectorAll('.tg').forEach(b=>b.onclick=()=>{
+    document.querySelectorAll('.tg:not(:disabled)').forEach(b=>b.onclick=()=>{
       const p=b.dataset.p, w=cur, v=mk(p,w)^(+b.dataset.b);
       change(()=>setMk(p,w,v), 'PUT', `marks/${p}/${w}`, {played:!!(v&1), paid:!!(v&2)});
     });

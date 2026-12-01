@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
@@ -84,6 +85,9 @@ type State struct {
 	Sample  bool               `json:"sample"`
 	Version string             `json:"version"`
 	Commit  string             `json:"commit"`
+	// Editable is false for visitors who haven't signed in when a password is
+	// set; they get a read-only view.
+	Editable bool `json:"editable"`
 }
 
 // Set at build time with -ldflags "-X main.version=... -X main.commit=...".
@@ -124,7 +128,11 @@ type Extra struct {
 	Note   string  `json:"note"`
 }
 
-type app struct{ db *sql.DB }
+// user/pass guard changes when pass is set; anyone can still read.
+type app struct {
+	db         *sql.DB
+	user, pass string
+}
 
 func main() {
 	addr := flag.String("addr", envOr("APA_ADDR", ":8080"), "listen address")
@@ -139,19 +147,18 @@ func main() {
 	}
 	defer db.Close()
 
-	a := &app{db: db}
+	a := &app{db: db, user: envOr("APA_USER", "captain"), pass: os.Getenv("APA_PASSWORD")}
 	web, _ := fs.Sub(webFS, "web")
 	mux := http.NewServeMux()
 	mux.Handle("/", http.FileServer(http.FS(web)))
 	mux.HandleFunc("/api/", a.api)
+	mux.HandleFunc("/login", a.login)
 
-	var h http.Handler = mux
-	if pw := os.Getenv("APA_PASSWORD"); pw != "" {
-		h = basicAuth(envOr("APA_USER", "captain"), pw, h)
-		log.Print("basic auth enabled")
+	if a.pass != "" {
+		log.Print("password set: read-only until signed in")
 	}
 	log.Printf("listening on %s (db %s)", *addr, *dbPath)
-	srv := &http.Server{Addr: *addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.ListenAndServe())
 }
 
@@ -162,17 +169,30 @@ func envOr(k, d string) string {
 	return d
 }
 
-func basicAuth(user, pass string, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		u, p, ok := r.BasicAuth()
-		if !ok || subtle.ConstantTimeCompare([]byte(u), []byte(user)) != 1 ||
-			subtle.ConstantTimeCompare([]byte(p), []byte(pass)) != 1 {
-			w.Header().Set("WWW-Authenticate", `Basic realm="APA tracker"`)
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+// canEdit reports whether r may change data: always when no password is set,
+// otherwise only with the right basic-auth credentials.
+func (a *app) canEdit(r *http.Request) bool {
+	if a.pass == "" {
+		return true
+	}
+	u, p, ok := r.BasicAuth()
+	return ok && subtle.ConstantTimeCompare([]byte(u), []byte(a.user)) == 1 &&
+		subtle.ConstantTimeCompare([]byte(p), []byte(a.pass)) == 1
+}
+
+// login asks the browser for the password, then sends it back to the page.
+// The browser keeps sending those credentials with every later request to the
+// site, which is what lets the page make changes.
+func (a *app) login(w http.ResponseWriter, r *http.Request) {
+	if a.canEdit(r) {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	w.Header().Set("WWW-Authenticate", `Basic realm="APA tracker", charset="UTF-8"`)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(http.StatusUnauthorized)
+	fmt.Fprint(w, `<!DOCTYPE html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sign in</title>`+
+		`<p style="font:16px system-ui;margin:2em">Not signed in. <a href="/login">Try again</a> or <a href="/">go back to the read-only view</a>.</p>`)
 }
 
 func openDB(path string) (*sql.DB, error) {
@@ -318,6 +338,14 @@ func (a *app) api(w http.ResponseWriter, r *http.Request) {
 	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/"), "/"), "/")
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 
+	editable := a.canEdit(r)
+	if r.Method != http.MethodGet && !editable {
+		// No WWW-Authenticate challenge: the page sends people to /login instead
+		// of having the browser pop up a password prompt mid-click.
+		http.Error(w, "sign in to make changes", http.StatusUnauthorized)
+		return
+	}
+
 	var err error
 	switch {
 	case r.Method == http.MethodGet && match(parts, "state"):
@@ -363,6 +391,7 @@ func (a *app) api(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	s.Editable = editable
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	json.NewEncoder(w).Encode(s)

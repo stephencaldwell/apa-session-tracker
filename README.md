@@ -7,13 +7,15 @@ go build -o apa . && ./apa            # http://localhost:8080, data in ./apa.db
 ```
 
 Flags / env: `-addr` (`APA_ADDR`, default `:8080`), `-db` (`APA_DB`, default `apa.db`).
-Set `APA_PASSWORD` (and optionally `APA_USER`, default `captain`) to require HTTP basic auth for the whole site.
+Set `APA_PASSWORD` (and optionally `APA_USER`, default `captain`) to require a sign-in for changes. Anyone can still open the site and see a read-only view: no Setup tab, and no Played/Paid toggles or other buttons that change data. **Sign in to edit** goes to `/login`, where the browser asks for the user and password (HTTP basic auth) and then keeps sending them for the rest of the browser session. Changes made without them get `401`. Without `APA_PASSWORD` the site is fully editable by anyone.
 
 The page footer shows the version (`git describe --tags`, or `dev` before the first tag) and the commit. The Docker build stamps both from the checkout's `.git`; pass `--build-arg VERSION=… --build-arg COMMIT=…` to override. A plain `go build` shows `dev` plus the commit Go records.
 
 A new database is seeded with the sample "Rack Attack" roster; any edit clears the sample banner.
 
 ## API (every call returns the full state JSON)
+
+The state includes `editable`: whether this request may make changes. With `APA_PASSWORD` set, everything except `GET` needs basic auth.
 
 | Method | Path | Body |
 |---|---|---|

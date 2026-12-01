@@ -32,3 +32,29 @@ docker build -t apa . && docker run -d --name apa -v apa-data:/data -p 8080:8080
 ```
 
 nginx: replace the `root /var/www/apa` block with `proxy_pass http://apa:8080;` (as in the mango config).
+
+## Releasing
+
+`.github/workflows/release.yml` runs when a GitHub release is published (or manually from the Actions tab). It SSHes into `stephencaldwell.com`, runs `git pull --ff-only` in `/home/stephen/web/apa-session-tracker`, then runs `docker compose up -d --build --force-recreate apa` from `/home/stephen/web`.
+
+Repository secrets (Settings → Secrets and variables → Actions):
+
+| Secret | Value |
+|---|---|
+| `DEPLOY_SSH_KEY` | Private key of a deploy keypair whose public key is in the server's `~/.ssh/authorized_keys` |
+| `DEPLOY_KNOWN_HOSTS` | Output of `ssh-keyscan stephencaldwell.com` (check it against the server's real host keys) |
+| `DEPLOY_USER` | Optional, defaults to `stephen` |
+
+The compose file in `/home/stephen/web` needs an `apa` service built from the checkout, on the same network as nginx, for example:
+
+```yaml
+  apa:
+    build: ./apa-session-tracker
+    restart: unless-stopped
+    environment:
+      APA_PASSWORD: ${APA_PASSWORD}
+    volumes:
+      - apa-data:/data
+# and under the top-level volumes: key
+#   apa-data:
+```

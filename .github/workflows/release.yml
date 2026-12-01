@@ -1,0 +1,63 @@
+name: Release
+
+# Deploys to stephencaldwell.com when a GitHub release is published,
+# or on demand from the Actions tab.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+# Never run two deploys at once; let an in-progress one finish.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DEPLOY_HOST: stephencaldwell.com
+      DEPLOY_USER: ${{ secrets.DEPLOY_USER || 'stephen' }}
+    steps:
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$SSH_PRIVATE_KEY" ] || [ -z "$SSH_KNOWN_HOSTS" ]; then
+            echo "::error::Set the DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS repository secrets."
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Pull and recreate the apa container
+        run: |
+          ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+
+          cd /home/stephen/web/apa-session-tracker
+          git pull --ff-only
+          echo "Deploying $(git log -1 --oneline)"
+
+          cd /home/stephen/web
+          if docker compose version >/dev/null 2>&1; then
+            compose="docker compose"
+          else
+            compose="docker-compose"
+          fi
+          $compose up -d --build --force-recreate apa
+          $compose ps apa
+          REMOTE
+
+      - name: Remove SSH key
+        if: always()
+        run: rm -f ~/.ssh/id_deploy

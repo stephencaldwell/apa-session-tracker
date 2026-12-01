@@ -15,22 +15,22 @@
 :root{color-scheme:light dark;
 --bg:light-dark(#f4f1e8,#0e1512);--card:light-dark(#fffdf7,#18221d);--ink:light-dark(#13201a,#eef2ec);
 --mute:light-dark(#5d6b63,#9fb0a6);--line:light-dark(#e2ddcf,#2a3730);
---felt:#0f5b3a;--felt2:#0b4a2f;--ball:#f2b705;--ballInk:#2a1f00}
+--felt:#0f5b3a;--w:760px;--pad:max(4vw,16px);--felt2:#0b4a2f;--ball:#f2b705;--ballInk:#2a1f00}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--ball);outline-offset:2px}
-header{background:var(--felt);color:#fff;padding:18px max(4vw,16px) 0}
-.top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;max-width:760px;margin:0 auto}
+header{background:var(--felt);color:#fff;padding:18px var(--pad) 0}
+.top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;max-width:var(--w);margin:0 auto}
 h1{font-size:clamp(26px,6vw,38px);line-height:1.05;margin:0;font-weight:800;text-wrap:balance}
 .sub{color:#cfe5d8;font-size:14px;margin-top:4px}
 .status{font-size:13px;background:rgba(0,0,0,.22);border-radius:99px;padding:5px 11px;white-space:nowrap;margin-top:4px}
-.tabs{display:flex;gap:4px;max-width:760px;margin:16px auto 0}
+.tabs{display:flex;gap:4px;max-width:var(--w);margin:16px auto 0}
 .tabs button{flex:1;border:0;background:transparent;color:#cfe5d8;padding:12px 6px;border-radius:12px 12px 0 0;font-weight:600;min-height:46px}
 .tabs button[aria-selected=true]{background:var(--bg);color:var(--ink)}
-main{max-width:760px;margin:0 auto;padding:0 max(4vw,16px) 48px}
+main{max-width:calc(var(--w) + 2*var(--pad));margin:0 auto;padding:0 var(--pad) 48px}
 .weekbar{position:sticky;top:0;z-index:5;background:var(--bg);padding:12px 0 10px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line)}
 .arrow{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);font-size:20px;font-weight:800}
 .weeks{flex:1;display:flex;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;padding:2px}
@@ -97,13 +97,19 @@ th.x1{color:#b3261e}
 .dlg label{margin-bottom:12px}
 .quick{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
 td.cr{color:light-dark(var(--felt),#7fd1a5);font-weight:700}
-footer{max-width:760px;margin:0 auto;padding:0 max(4vw,16px) 28px;font-size:13px;color:var(--mute);text-align:center}
+footer{max-width:calc(var(--w) + 2*var(--pad));margin:0 auto;padding:0 var(--pad) 28px;font-size:13px;color:var(--mute);text-align:center}
 footer a{color:inherit}
 .dlg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:20px;z-index:20}
 .dlg.open{display:flex}
 .dlg>div{background:var(--card);border-radius:18px;padding:20px;max-width:360px;width:100%}
 .dlg p{margin:0 0 16px}
 .dlg .bulk{justify-content:flex-end;margin:0}
+/* Wider screens get a wider page: roster rows go side by side, the season grid gets room. */
+@media(min-width:1100px){:root{--w:1040px;--pad:32px}
+  .tabs button{flex:0 1 220px}
+  .rows{grid-template-columns:repeat(2,minmax(0,1fr))}
+  form{max-width:760px}}
+@media(min-width:1500px){:root{--w:1360px}}
 @media(max-width:420px){.row{grid-template-columns:minmax(0,1fr) auto auto;padding:10px}.tg{min-width:74px;height:50px;font-size:14px}.tg span.lbl{display:none}.tg svg{width:24px;height:24px}}
 @media(prefers-reduced-motion:reduce){.tg{transition:none}}
 </style>
